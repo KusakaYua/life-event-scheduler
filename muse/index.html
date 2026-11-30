@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ライフイベントスケジューラー（叩き台 v0.4）</title>
+<title>ライフイベントスケジューラー（叩き台 v0.5）</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; margin: 0; background: #f6f7f9; color: #222; }
@@ -34,7 +34,7 @@
 <body>
 <header>
   <h1>ライフイベントスケジューラー</h1>
-  <p>叩き台 v0.4 ／ 支払いがあったらメモするだけ。データはこの端末の中だけに保存されます。</p>
+  <p>叩き台 v0.5 ／ 支払いがあったらメモするだけ。データはこの端末の中だけに保存されます。</p>
 </header>
 <main>
 
@@ -119,11 +119,11 @@ const COMMON = [
   {m:4,  name:"固定資産税の納付書が届く", todo:"持家の人。第1期の納付"},
   {m:5,  name:"自動車税の納付", todo:"5月末まで"},
   {m:6,  name:"住民税の決定通知", todo:"ふるさと納税の控除が効いているか確認できる月"},
-  {m:7,  name:"所得税の予定納税（第1期）", todo:"個人事業の所得がある人"},
+  {m:7,  name:"所得税の予定納税（第1期）", todo:"該当者のみ（前年の所得税額が一定以上の人に通知が届きます）"},
   {m:8,  name:"お盆・帰省の支出", todo:"季節の出費メモ"},
   {m:9,  name:"ふるさと納税の上限額の見直し", todo:"年収が見えてくる時期。今年の枠を確認"},
   {m:10, name:"保険料控除証明書が届く", todo:"年末調整・申告用に保管"},
-  {m:11, name:"年末調整の書類提出", todo:"所得税の予定納税（第2期）もこの月"},
+  {m:11, name:"年末調整の書類提出", todo:"所得税の予定納税（第2期）もこの月（該当者のみ）"},
   {m:12, name:"ふるさと納税の締切", todo:"12月31日まで。今年分の寄付は年内に"},
   {m:12, name:"冬のボーナス・年末の支出", todo:"使い道のメモ"}
 ];
@@ -291,9 +291,10 @@ document.getElementById("f-add").onclick = () => {
 document.getElementById("c-ics").onclick = () => {
   if(!store.custom.length){ alert("自分のイベントがまだありません"); return; }
   const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//LifeEventScheduler//JP"];
+  const dtstamp = new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"");
   store.custom.forEach(c => {
     const mm = String(c.month).padStart(2,"0");
-    lines.push("BEGIN:VEVENT", "UID:"+c.id+"@life-event-scheduler",
+    lines.push("BEGIN:VEVENT", "UID:"+c.id+"@life-event-scheduler", "DTSTAMP:"+dtstamp,
       `DTSTART;VALUE=DATE:${c.startYear||thisYear}${mm}01`,
       "RRULE:FREQ=YEARLY" + (c.cycle==2?";INTERVAL=2":""),
       "SUMMARY:"+String(c.name).replace(/([,;\\])/g,"\\$1").replace(/\r?\n/g," "), "END:VEVENT");
