@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ライフイベントスケジューラー（叩き台 v0.1）</title>
+<title>ライフイベントスケジューラー（叩き台 v0.3）</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; margin: 0; background: #f6f7f9; color: #222; }
@@ -34,7 +34,7 @@
 <body>
 <header>
   <h1>ライフイベントスケジューラー</h1>
-  <p>叩き台 v0.1 ／ 支払いがあったらメモするだけ。データはこの端末の中だけに保存されます。</p>
+  <p>叩き台 v0.3 ／ 支払いがあったらメモするだけ。データはこの端末の中だけに保存されます。</p>
 </header>
 <main>
 
@@ -44,7 +44,21 @@
   </section>
 
   <section>
+    <h2>支払いメモ（金額＋一言）</h2>
+    <div id="pay-list"></div>
+    <div class="row">
+      <div><label>日付</label><input id="p-date" type="date"></div>
+      <div><label>金額（円）</label><input id="p-amount" type="number" inputmode="numeric" placeholder="50000"></div>
+    </div>
+    <label>一言メモ</label>
+    <input id="p-note" placeholder="例：自動車保険の年払い">
+    <button id="p-add">メモする</button>
+  </section>
+
+  <section>
     <h2>ふるさと納税の記録</h2>
+    <label>表示する年</label>
+    <select id="f-year"></select>
     <div id="furusato-list"></div>
     <div class="total" id="furusato-total"></div>
     <label>自治体</label>
@@ -84,6 +98,14 @@
     <div id="year-table"></div>
   </section>
 
+  <section>
+    <h2>バックアップ</h2>
+    <p class="small">データはこの端末のブラウザ内にだけあります。機種変更やブラウザのデータ消去に備えて、ときどき書き出してください。</p>
+    <button class="sub" id="b-export">データを書き出す（JSON）</button>
+    <label>データを読み込む</label>
+    <input id="b-import" type="file" accept=".json,application/json">
+  </section>
+
   <p class="small">※共通イベントは一般的な目安です。金額メモは各イベントの「メモ」から自分の数字に書き換えられます。</p>
 </main>
 
@@ -104,18 +126,29 @@ const COMMON = [
   {m:12, name:"冬のボーナス・年末の支出", todo:"使い道のメモ"}
 ];
 const LS_KEY = "les_proto_v1";
-let store = JSON.parse(localStorage.getItem(LS_KEY) || '{"custom":[],"furusato":[],"memos":{}}');
+let store = JSON.parse(localStorage.getItem(LS_KEY) || '{"custom":[],"furusato":[],"memos":{},"payments":[]}');
+if(!store.payments) store.payments = [];
 function save(){ localStorage.setItem(LS_KEY, JSON.stringify(store)); }
 const now = new Date();
 const thisYear = now.getFullYear(), thisMonth = now.getMonth()+1;
 const nextMonth = thisMonth === 12 ? 1 : thisMonth+1;
 const yen = n => "¥" + Number(n||0).toLocaleString("ja-JP");
+let fYear = thisYear;
+const appliesThisYear = c => c.cycle != 2 || (((thisYear - (c.startYear || thisYear)) % 2) + 2) % 2 === 0;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+function armDelete(btn, fn){
+  btn.onclick = () => {
+    if(btn.dataset.armed){ fn(); return; }
+    btn.dataset.armed = "1"; btn.textContent = "本当に削除？";
+    setTimeout(() => { if(btn.isConnected){ btn.dataset.armed = ""; btn.textContent = "削除"; } }, 3000);
+  };
+}
 
 function evHTML(ev, key){
   const memo = store.memos[key] || "";
-  return `<div class="ev"><div class="name">${ev.name}</div>` +
-    (ev.todo ? `<div class="todo">${ev.todo}</div>` : "") +
-    `<div class="memo">${memo ? "メモ：" + memo + " " : ""}<a href="#" data-memo="${key}">メモを書く</a></div></div>`;
+  return `<div class="ev"><div class="name">${esc(ev.name)}</div>` +
+    (ev.todo ? `<div class="todo">${esc(ev.todo)}</div>` : "") +
+    `<div class="memo">${memo ? "メモ：" + esc(memo) + " " : ""}<a href="#" data-memo="${key}">メモを書く</a></div></div>`;
 }
 function render(){
   // 今月・来月
@@ -123,14 +156,14 @@ function render(){
   [thisMonth, nextMonth].forEach(m => {
     up += `<div class="month-label">${m}月</div>`;
     COMMON.filter(e=>e.m===m).forEach((e,i)=>{ up += evHTML(e, "common-"+e.m+"-"+e.name); });
-    store.custom.filter(c=>c.month===m).forEach(c=>{ up += evHTML({name:c.name, todo:"（自分のイベント）"}, "custom-"+c.id); });
+    store.custom.filter(c=>c.month===m && appliesThisYear(c)).forEach(c=>{ up += evHTML({name:c.name, todo:"（自分のイベント）"}, "custom-"+c.id); });
   });
   document.getElementById("upcoming").innerHTML = up || "<p class='small'>イベントはありません</p>";
   // 年間表
   let yt = "";
   for(let m=1;m<=12;m++){
     const items = COMMON.filter(e=>e.m===m);
-    const customs = store.custom.filter(c=>c.month===m);
+    const customs = store.custom.filter(c=>c.month===m && appliesThisYear(c));
     if(!items.length && !customs.length) continue;
     yt += `<div class="month-label">${m}月</div>`;
     items.forEach(e=>{ yt += evHTML(e, "common-"+e.m+"-"+e.name); });
@@ -140,16 +173,30 @@ function render(){
   // 自分のイベント一覧
   document.getElementById("custom-list").innerHTML =
     store.custom.slice().sort((a,b)=>a.month-b.month).map(c =>
-      `<div class="ev"><button class="del" data-del-custom="${c.id}">削除</button><div class="name">${c.month}月：${c.name}</div><div class="todo">${c.cycle==2?"2年ごと":"毎年"}${c.memo?" ／ "+c.memo:""}</div></div>`
+      `<div class="ev"><button class="del" data-del-custom="${c.id}">削除</button><div class="name">${c.month}月：${esc(c.name)}</div><div class="todo">${c.cycle==2?("2年ごと（" + (c.startYear||thisYear) + "年から）"):"毎年"}${c.memo?" ／ "+esc(c.memo):""}</div></div>`
     ).join("") || "<p class='small'>まだ登録がありません</p>";
-  // ふるさと納税
-  const list = store.furusato.slice().sort((a,b)=>(a.date<b.date?-1:1));
+  // ふるさと納税（年の切替つき）
+  const fsel = document.getElementById("f-year");
+  const years = [...new Set([thisYear, ...store.furusato.map(f => Number((f.date||"").slice(0,4))).filter(Boolean)])].sort((a,b)=>b-a);
+  if(!years.includes(fYear)) fYear = thisYear;
+  fsel.innerHTML = years.map(y => `<option value="${y}"${y===fYear?" selected":""}>${y}年</option>`).join("");
+  fsel.onchange = () => { fYear = Number(fsel.value); render(); };
+  const list = store.furusato.filter(f => (f.date||"").startsWith(String(fYear))).sort((a,b)=>(a.date<b.date?-1:1));
   document.getElementById("furusato-list").innerHTML =
     list.map(f =>
-      `<div class="ev"><button class="del" data-del-f="${f.id}">削除</button><div class="name">${f.city} ／ ${yen(f.amount)}</div><div class="todo">${f.date||""} ${f.item||""} ${f.onestop?"／ ワンストップ申請済み":"／ ワンストップ未申請"}</div></div>`
-    ).join("") || "<p class='small'>まだ記録がありません</p>";
-  const total = list.filter(f => (f.date||"").startsWith(String(thisYear))).reduce((s,f)=>s+Number(f.amount||0),0);
-  document.getElementById("furusato-total").textContent = thisYear + "年の合計：" + yen(total);
+      `<div class="ev"><button class="del" data-del-f="${f.id}">削除</button><div class="name">${esc(f.city)} ／ ${yen(f.amount)}</div><div class="todo">${f.date||""} ${esc(f.item||"")} ${f.onestop?"／ ワンストップ申請済み":"／ ワンストップ未申請"}</div></div>`
+    ).join("") || "<p class='small'>この年の記録はまだありません</p>";
+  const total = list.reduce((s,f)=>s+Number(f.amount||0),0);
+  document.getElementById("furusato-total").textContent = fYear + "年の合計：" + yen(total);
+  // 支払いメモ
+  const pays = store.payments.slice().sort((a,b)=>(a.date<b.date?1:-1));
+  document.getElementById("pay-list").innerHTML =
+    pays.map(p =>
+      `<div class="ev"><button class="del" data-del-p="${p.id}">削除</button><div class="name">${yen(p.amount)}</div><div class="todo">${p.date||""} ${esc(p.note||"")}</div></div>`
+    ).join("") || "<p class='small'>まだメモがありません</p>";
+  document.querySelectorAll("[data-del-p]").forEach(b => armDelete(b, () => {
+    store.payments = store.payments.filter(p => p.id != b.getAttribute("data-del-p")); save(); render();
+  }));
   // メモ編集リンク
   document.querySelectorAll("[data-memo]").forEach(a => a.onclick = e => {
     e.preventDefault();
@@ -157,23 +204,55 @@ function render(){
     const v = prompt("金額メモ（例：約50,000円）", store.memos[key]||"");
     if(v !== null){ store.memos[key] = v; save(); render(); }
   });
-  document.querySelectorAll("[data-del-custom]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-del-custom]").forEach(b => armDelete(b, () => {
     store.custom = store.custom.filter(c => c.id != b.getAttribute("data-del-custom")); save(); render();
-  });
-  document.querySelectorAll("[data-del-f]").forEach(b => b.onclick = () => {
+  }));
+  document.querySelectorAll("[data-del-f]").forEach(b => armDelete(b, () => {
     store.furusato = store.furusato.filter(f => f.id != b.getAttribute("data-del-f")); save(); render();
-  });
+  }));
 }
 // 月セレクト
 const sel = document.getElementById("c-month");
 for(let m=1;m<=12;m++){ const o=document.createElement("option"); o.value=m; o.textContent=m+"月"; sel.appendChild(o); }
 document.getElementById("f-date").value = now.toISOString().slice(0,10);
+document.getElementById("p-date").value = now.toISOString().slice(0,10);
+document.getElementById("p-add").onclick = () => {
+  const amount = document.getElementById("p-amount").value;
+  if(!amount){ alert("金額を入れてください"); return; }
+  store.payments.push({ id: Date.now(), amount: Number(amount),
+    date: document.getElementById("p-date").value,
+    note: document.getElementById("p-note").value.trim() });
+  document.getElementById("p-amount").value = ""; document.getElementById("p-note").value = "";
+  save(); render();
+};
+// バックアップ
+document.getElementById("b-export").onclick = () => {
+  const blob = new Blob([JSON.stringify(store, null, 2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "life-event-scheduler-backup.json"; a.click();
+  URL.revokeObjectURL(a.href);
+};
+document.getElementById("b-import").onchange = e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if(!data || typeof data !== "object") throw new Error("bad");
+      store = Object.assign({custom:[],furusato:[],memos:{},payments:[]}, data);
+      save(); render(); alert("読み込みました");
+    } catch(err){ alert("読み込めませんでした"); }
+  };
+  reader.readAsText(file);
+};
 // 追加処理
 document.getElementById("c-add").onclick = () => {
   const name = document.getElementById("c-name").value.trim();
   if(!name){ alert("名前を入れてください"); return; }
   store.custom.push({ id: Date.now(), name, month: Number(sel.value),
     cycle: Number(document.getElementById("c-cycle").value),
+    startYear: thisYear,
     memo: document.getElementById("c-memo").value.trim() });
   document.getElementById("c-name").value = ""; document.getElementById("c-memo").value = "";
   save(); render();
@@ -196,9 +275,9 @@ document.getElementById("c-ics").onclick = () => {
   store.custom.forEach(c => {
     const mm = String(c.month).padStart(2,"0");
     lines.push("BEGIN:VEVENT", "UID:"+c.id+"@life-event-scheduler",
-      `DTSTART;VALUE=DATE:${thisYear}${mm}01`,
+      `DTSTART;VALUE=DATE:${c.startYear||thisYear}${mm}01`,
       "RRULE:FREQ=YEARLY" + (c.cycle==2?";INTERVAL=2":""),
-      "SUMMARY:"+c.name, "END:VEVENT");
+      "SUMMARY:"+String(c.name).replace(/([,;\\])/g,"\\$1").replace(/\r?\n/g," "), "END:VEVENT");
   });
   lines.push("END:VCALENDAR");
   const blob = new Blob([lines.join("\r\n")], {type:"text/calendar"});
