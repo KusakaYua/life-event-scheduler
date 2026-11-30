@@ -115,12 +115,17 @@ const COMMON=[
  {id:'c4',m:3,name:'確定申告の期限',todo:'提出・納付（例年3/15頃）'},
  {id:'c5',m:4,name:'固定資産税 納税通知書・第1期（自治体による）',todo:'納付書を確認'},
  {id:'c6',m:5,name:'自動車税（種別割）の納付',todo:'通知書を確認して納付（例年5/31期限）'},
- {id:'c7',m:6,name:'住民税の決定通知',todo:'通知書を確認'},
+ {id:'c7',m:6,name:'住民税の決定通知',todo:'通知書を確認（ふるさと納税の控除が反映されているか確認できる月）'},
  {id:'c8',m:7,name:'固定資産税 第2期（自治体による）',todo:'納付書を確認'},
+ {id:'c13',m:7,name:'所得税の予定納税 第1期（該当者のみ）',todo:'通知書が届いた人だけ。内容を確認して納付'},
+ {id:'c16',m:8,name:'お盆・帰省の支出',todo:'季節の出費をメモ'},
+ {id:'c15',m:9,name:'ふるさと納税の今年の枠を見直す',todo:'年収の見込みが見えてくる時期。今年あと何件寄附するか確認'},
  {id:'c9',m:10,name:'保険料控除証明書が届き始める',todo:'届いたものを一か所にまとめる'},
  {id:'c10',m:11,name:'年末調整の書類提出',todo:'控除証明書を添えて提出'},
+ {id:'c14',m:11,name:'所得税の予定納税 第2期（該当者のみ）',todo:'通知書が届いた人だけ。内容を確認して納付'},
  {id:'c11',m:12,name:'ふるさと納税の年内締切',todo:'年内に決済を済ませる（12/31）'},
- {id:'c12',m:12,name:'固定資産税 第3期（自治体による）',todo:'納付書を確認'}
+ {id:'c12',m:12,name:'固定資産税 第3期（自治体による）',todo:'納付書を確認'},
+ {id:'c17',m:12,name:'冬のボーナス・年末の支出',todo:'使い道をメモ'}
 ];
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const $=s=>document.querySelector(s);
@@ -252,7 +257,7 @@ function renderYear(){
    +'<div><label>金額メモ</label><input type="text" id="aAmt"></div>'
    +'<div><label>やること</label><input type="text" id="aTodo"></div>'
    +'<div><button id="aBtn">追加</button></div></div></details>';
-  h+='<div class="card"><h2>カレンダーへ書き出し（'+vy+'年・各月1日の終日予定）</h2><div class="row"><button id="icsBtn">.ics を保存</button></div>'
+  h+='<div class="card"><h2>カレンダーへ書き出し（毎年／2年ごとの繰り返し予定・各月1日の終日）</h2><div class="row"><button id="icsBtn">.ics を保存</button></div>'
    +'<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">保存できないときはここからコピー</summary><textarea id="icsText" readonly></textarea></details></div>';
   $('#view').innerHTML=h;
 }
@@ -291,20 +296,22 @@ function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   renderNow();
   if(tab==='year')renderYear();else if(tab==='furu')renderFuru();else renderMemo();
-  if(tab==='year'){$('#icsText').value=buildIcs(vy);}
+  if(tab==='year'){$('#icsText').value=buildIcs();}
   hydrate($('#view'));
 }
 
 /* ---------- ICS ---------- */
 function icsEsc(s){return String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n')}
-function buildIcs(y){
+function buildIcs(){
   const st=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//life-event-scheduler//JA','CALSCALE:GREGORIAN'];
-  eventsFor(y).forEach(e=>{
-    const d=y+pad(e.m)+'01', n=new Date(y,e.m-1,2), de=n.getFullYear()+pad(n.getMonth()+1)+pad(n.getDate());
-    const desc=[e.todo,e.amount,e.memo].filter(Boolean).join(' / ');
-    L.push('BEGIN:VEVENT','UID:'+e.kind+e.id+'-'+y+'@life-event-scheduler','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+de,'SUMMARY:'+icsEsc(e.name),'DESCRIPTION:'+icsEsc(desc),'END:VEVENT');
-  });
+  const add=(uidKey,y,m,interval,name,parts)=>{
+    const n=new Date(y,m-1,2), de=n.getFullYear()+pad(n.getMonth()+1)+pad(n.getDate());
+    L.push('BEGIN:VEVENT','UID:'+uidKey+'@life-event-scheduler','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+y+pad(m)+'01','DTEND;VALUE=DATE:'+de,
+      'RRULE:FREQ=YEARLY'+(interval===2?';INTERVAL=2':''),'SUMMARY:'+icsEsc(name),'DESCRIPTION:'+icsEsc(parts.filter(Boolean).join(' / ')),'END:VEVENT');
+  };
+  COMMON.forEach(c=>{const o=S.common[c.id]||{};add('common'+c.id,CY,c.m,1,c.name,[o.todo!=null?o.todo:c.todo,o.amount,o.memo]);});
+  S.custom.forEach(c=>{const bi=c.repeat==='biennial';add('custom'+c.id,bi?(c.base||CY):CY,c.m,bi?2:1,c.name,[c.todo,c.amount,c.memo]);});
   L.push('END:VCALENDAR');
   return L.join('\r\n');
 }
@@ -420,7 +427,7 @@ document.addEventListener('click',e=>{
     save();render();return;
   }
   if(t.id==='icsBtn'){
-    try{download(new Blob([buildIcs(vy)],{type:'text/calendar'}),'life-events-'+vy+'.ics')}catch(err){}
+    try{download(new Blob([buildIcs()],{type:'text/calendar'}),'life-events.ics')}catch(err){}
   }
 });
 
