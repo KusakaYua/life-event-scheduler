@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ライフイベントスケジューラー（叩き台 v0.1）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; margin: 0; background: #f6f7f9; color: #222; }
+  header { background: #2f5d3a; color: #fff; padding: 14px 16px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header p { font-size: 12px; margin: 4px 0 0; opacity: .85; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px; }
+  section { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  h2 { font-size: 15px; margin: 0 0 10px; border-left: 4px solid #2f5d3a; padding-left: 8px; }
+  .ev { border-bottom: 1px solid #eee; padding: 8px 0; }
+  .ev:last-child { border-bottom: none; }
+  .ev .name { font-weight: 600; font-size: 14px; }
+  .ev .todo { font-size: 12px; color: #666; margin-top: 2px; }
+  .ev .memo { font-size: 12px; color: #2f5d3a; margin-top: 2px; }
+  .month-label { font-size: 12px; font-weight: 700; color: #2f5d3a; margin: 10px 0 2px; }
+  label { display: block; font-size: 12px; color: #555; margin: 8px 0 3px; }
+  input, select { width: 100%; padding: 9px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; }
+  input[type="checkbox"] { width: auto; }
+  button { background: #2f5d3a; color: #fff; border: none; border-radius: 6px; padding: 10px 14px; font-size: 14px; margin-top: 10px; width: 100%; }
+  button.sub { background: #eef3ee; color: #2f5d3a; border: 1px solid #2f5d3a; }
+  .del { background: none; color: #c0392b; border: none; width: auto; padding: 2px 6px; font-size: 12px; margin: 0; float: right; }
+  .total { font-size: 15px; font-weight: 700; margin-top: 8px; }
+  .small { font-size: 11px; color: #888; }
+  .row { display: flex; gap: 8px; }
+  .row > div { flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ライフイベントスケジューラー</h1>
+  <p>叩き台 v0.1 ／ 支払いがあったらメモするだけ。データはこの端末の中だけに保存されます。</p>
+</header>
+<main>
+
+  <section>
+    <h2>今月・来月のイベント</h2>
+    <div id="upcoming"></div>
+  </section>
+
+  <section>
+    <h2>ふるさと納税の記録</h2>
+    <div id="furusato-list"></div>
+    <div class="total" id="furusato-total"></div>
+    <label>自治体</label>
+    <input id="f-city" placeholder="例：栃木県○○市">
+    <div class="row">
+      <div><label>金額（円）</label><input id="f-amount" type="number" inputmode="numeric" placeholder="10000"></div>
+      <div><label>申込日</label><input id="f-date" type="date"></div>
+    </div>
+    <label>頼んだもの（返礼品）</label>
+    <input id="f-item" placeholder="例：お米 10kg">
+    <label><input id="f-onestop" type="checkbox"> ワンストップ特例の申請済み</label>
+    <button id="f-add">記録する</button>
+  </section>
+
+  <section>
+    <h2>自分のイベント</h2>
+    <div id="custom-list"></div>
+    <label>名前</label>
+    <input id="c-name" placeholder="例：車検、自動車保険の更新">
+    <div class="row">
+      <div><label>月</label>
+        <select id="c-month"></select>
+      </div>
+      <div><label>繰り返し</label>
+        <select id="c-cycle"><option value="1">毎年</option><option value="2">2年ごと</option></select>
+      </div>
+    </div>
+    <label>金額メモ</label>
+    <input id="c-memo" placeholder="例：約80,000円">
+    <button id="c-add">追加する</button>
+    <button class="sub" id="c-ics">自分のイベントをカレンダー用に書き出す（.ics）</button>
+    <p class="small">書き出したファイルをカレンダーアプリに取り込むと、通知はカレンダー側に任せられます。</p>
+  </section>
+
+  <section>
+    <h2>年間イベント表</h2>
+    <div id="year-table"></div>
+  </section>
+
+  <p class="small">※共通イベントは一般的な目安です。金額メモは各イベントの「メモ」から自分の数字に書き換えられます。</p>
+</main>
+
+<script>
+const COMMON = [
+  {m:1,  name:"確定申告の準備", todo:"領収書・医療費の集計を始める（該当者）"},
+  {m:2,  name:"確定申告の開始", todo:"2月16日から。医療費控除・還付申告"},
+  {m:3,  name:"確定申告の締切", todo:"3月15日まで。所得税の納付"},
+  {m:4,  name:"固定資産税の納付書が届く", todo:"持家の人。第1期の納付"},
+  {m:5,  name:"自動車税の納付", todo:"5月末まで"},
+  {m:6,  name:"住民税の決定通知", todo:"ふるさと納税の控除が効いているか確認できる月"},
+  {m:7,  name:"所得税の予定納税（第1期）", todo:"個人事業の所得がある人"},
+  {m:8,  name:"お盆・帰省の支出", todo:"季節の出費メモ"},
+  {m:9,  name:"ふるさと納税の上限額の見直し", todo:"年収が見えてくる時期。今年の枠を確認"},
+  {m:10, name:"保険料控除証明書が届く", todo:"年末調整・申告用に保管"},
+  {m:11, name:"年末調整の書類提出", todo:"所得税の予定納税（第2期）もこの月"},
+  {m:12, name:"ふるさと納税の締切", todo:"12月31日まで。今年分の寄付は年内に"},
+  {m:12, name:"冬のボーナス・年末の支出", todo:"使い道のメモ"}
+];
+const LS_KEY = "les_proto_v1";
+let store = JSON.parse(localStorage.getItem(LS_KEY) || '{"custom":[],"furusato":[],"memos":{}}');
+function save(){ localStorage.setItem(LS_KEY, JSON.stringify(store)); }
+const now = new Date();
+const thisYear = now.getFullYear(), thisMonth = now.getMonth()+1;
+const nextMonth = thisMonth === 12 ? 1 : thisMonth+1;
+const yen = n => "¥" + Number(n||0).toLocaleString("ja-JP");
+
+function evHTML(ev, key){
+  const memo = store.memos[key] || "";
+  return `<div class="ev"><div class="name">${ev.name}</div>` +
+    (ev.todo ? `<div class="todo">${ev.todo}</div>` : "") +
+    `<div class="memo">${memo ? "メモ：" + memo + " " : ""}<a href="#" data-memo="${key}">メモを書く</a></div></div>`;
+}
+function render(){
+  // 今月・来月
+  let up = "";
+  [thisMonth, nextMonth].forEach(m => {
+    up += `<div class="month-label">${m}月</div>`;
+    COMMON.filter(e=>e.m===m).forEach((e,i)=>{ up += evHTML(e, "common-"+e.m+"-"+e.name); });
+    store.custom.filter(c=>c.month===m).forEach(c=>{ up += evHTML({name:c.name, todo:"（自分のイベント）"}, "custom-"+c.id); });
+  });
+  document.getElementById("upcoming").innerHTML = up || "<p class='small'>イベントはありません</p>";
+  // 年間表
+  let yt = "";
+  for(let m=1;m<=12;m++){
+    const items = COMMON.filter(e=>e.m===m);
+    const customs = store.custom.filter(c=>c.month===m);
+    if(!items.length && !customs.length) continue;
+    yt += `<div class="month-label">${m}月</div>`;
+    items.forEach(e=>{ yt += evHTML(e, "common-"+e.m+"-"+e.name); });
+    customs.forEach(c=>{ yt += evHTML({name:c.name, todo:"（自分のイベント）"}, "custom-"+c.id); });
+  }
+  document.getElementById("year-table").innerHTML = yt;
+  // 自分のイベント一覧
+  document.getElementById("custom-list").innerHTML =
+    store.custom.slice().sort((a,b)=>a.month-b.month).map(c =>
+      `<div class="ev"><button class="del" data-del-custom="${c.id}">削除</button><div class="name">${c.month}月：${c.name}</div><div class="todo">${c.cycle==2?"2年ごと":"毎年"}${c.memo?" ／ "+c.memo:""}</div></div>`
+    ).join("") || "<p class='small'>まだ登録がありません</p>";
+  // ふるさと納税
+  const list = store.furusato.slice().sort((a,b)=>(a.date<b.date?-1:1));
+  document.getElementById("furusato-list").innerHTML =
+    list.map(f =>
+      `<div class="ev"><button class="del" data-del-f="${f.id}">削除</button><div class="name">${f.city} ／ ${yen(f.amount)}</div><div class="todo">${f.date||""} ${f.item||""} ${f.onestop?"／ ワンストップ申請済み":"／ ワンストップ未申請"}</div></div>`
+    ).join("") || "<p class='small'>まだ記録がありません</p>";
+  const total = list.filter(f => (f.date||"").startsWith(String(thisYear))).reduce((s,f)=>s+Number(f.amount||0),0);
+  document.getElementById("furusato-total").textContent = thisYear + "年の合計：" + yen(total);
+  // メモ編集リンク
+  document.querySelectorAll("[data-memo]").forEach(a => a.onclick = e => {
+    e.preventDefault();
+    const key = a.getAttribute("data-memo");
+    const v = prompt("金額メモ（例：約50,000円）", store.memos[key]||"");
+    if(v !== null){ store.memos[key] = v; save(); render(); }
+  });
+  document.querySelectorAll("[data-del-custom]").forEach(b => b.onclick = () => {
+    store.custom = store.custom.filter(c => c.id != b.getAttribute("data-del-custom")); save(); render();
+  });
+  document.querySelectorAll("[data-del-f]").forEach(b => b.onclick = () => {
+    store.furusato = store.furusato.filter(f => f.id != b.getAttribute("data-del-f")); save(); render();
+  });
+}
+// 月セレクト
+const sel = document.getElementById("c-month");
+for(let m=1;m<=12;m++){ const o=document.createElement("option"); o.value=m; o.textContent=m+"月"; sel.appendChild(o); }
+document.getElementById("f-date").value = now.toISOString().slice(0,10);
+// 追加処理
+document.getElementById("c-add").onclick = () => {
+  const name = document.getElementById("c-name").value.trim();
+  if(!name){ alert("名前を入れてください"); return; }
+  store.custom.push({ id: Date.now(), name, month: Number(sel.value),
+    cycle: Number(document.getElementById("c-cycle").value),
+    memo: document.getElementById("c-memo").value.trim() });
+  document.getElementById("c-name").value = ""; document.getElementById("c-memo").value = "";
+  save(); render();
+};
+document.getElementById("f-add").onclick = () => {
+  const city = document.getElementById("f-city").value.trim();
+  const amount = document.getElementById("f-amount").value;
+  if(!city || !amount){ alert("自治体と金額を入れてください"); return; }
+  store.furusato.push({ id: Date.now(), city, amount: Number(amount),
+    item: document.getElementById("f-item").value.trim(),
+    date: document.getElementById("f-date").value,
+    onestop: document.getElementById("f-onestop").checked });
+  document.getElementById("f-city").value = ""; document.getElementById("f-amount").value = ""; document.getElementById("f-item").value = "";
+  save(); render();
+};
+// ICS書き出し（自分のイベントのみ）
+document.getElementById("c-ics").onclick = () => {
+  if(!store.custom.length){ alert("自分のイベントがまだありません"); return; }
+  const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//LifeEventScheduler//JP"];
+  store.custom.forEach(c => {
+    const mm = String(c.month).padStart(2,"0");
+    lines.push("BEGIN:VEVENT", "UID:"+c.id+"@life-event-scheduler",
+      `DTSTART;VALUE=DATE:${thisYear}${mm}01`,
+      "RRULE:FREQ=YEARLY" + (c.cycle==2?";INTERVAL=2":""),
+      "SUMMARY:"+c.name, "END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  const blob = new Blob([lines.join("\r\n")], {type:"text/calendar"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "my-events.ics"; a.click();
+  URL.revokeObjectURL(a.href);
+};
+render();
+</script>
+</body>
+</html>
