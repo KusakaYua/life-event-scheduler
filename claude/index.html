@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ライフイベントスケジューラー（仮）</title>
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#2b2a27;--sub:#7a766c;--line:#e4dfd3;--acc:#3f6b5a;--accbg:#e6efe9;--warn:#b4532a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 14px 80px}
+h1{font-size:17px;margin:4px 0 12px}
+h2{font-size:14px;margin:0 0 8px;color:var(--sub);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.now .mh{font-weight:700;color:var(--acc);margin-top:6px}
+.now .item{padding:6px 0;border-top:1px solid var(--line)}
+.now .item:first-of-type{border-top:0}
+.now .t{font-weight:600}
+.now .d{color:var(--sub);font-size:13px}
+.empty{color:var(--sub);font-size:13px}
+input,select,button,textarea{font:inherit;color:inherit}
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+button{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}
+button.ghost{background:#fff;color:var(--acc)}
+button.small{padding:4px 10px;font-size:13px}
+button.del{background:#fff;color:var(--warn);border-color:var(--warn);padding:5px 10px;font-size:13px}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{min-width:0}
+.quick .row input[type=number]{width:34%}
+.tabs{display:flex;gap:6px;margin:14px 0 10px}
+.tabs button{flex:1;background:#fff;color:var(--ink);border-color:var(--line)}
+.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.yr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.yr b{font-size:16px}
+.yr button{padding:4px 12px}
+.month{margin-bottom:10px}
+.month>.mt{font-weight:700;padding:4px 2px}
+.month.cur>.mt{color:var(--acc)}
+.month.cur{border-left:3px solid var(--acc);padding-left:8px}
+details.ev{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
+details.ev>summary{padding:9px 12px;cursor:pointer;list-style:none;display:flex;gap:8px;align-items:baseline}
+details.ev>summary::-webkit-details-marker{display:none}
+.ev .nm{flex:1}
+.ev .am{color:var(--sub);font-size:13px}
+.tag{font-size:11px;background:var(--accbg);color:var(--acc);border-radius:6px;padding:0 6px;margin-left:6px}
+.ev .body{padding:4px 12px 12px;display:grid;gap:8px}
+label{font-size:12px;color:var(--sub);display:block;margin-bottom:2px}
+.hint{font-size:12px;color:var(--sub)}
+.list .it{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.list .it:first-child{border-top:0}
+.list .main{flex:1;min-width:0}
+.list .sub{font-size:12px;color:var(--sub)}
+.list .extra{flex-basis:100%;display:grid;gap:4px}
+.total{font-size:20px;font-weight:700;color:var(--acc)}
+#warn{background:#fbeee6;color:var(--warn);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+textarea{height:90px;font-size:12px}
+footer{color:var(--sub);font-size:12px;margin-top:20px}
+.th{position:relative;display:inline-block;margin:4px 8px 4px 0}
+.th img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#eee;display:block;cursor:zoom-in}
+.th button{position:absolute;top:-7px;right:-7px;padding:0 7px;border-radius:12px;font-size:12px;line-height:20px}
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9}
+#lb[hidden]{display:none}
+#lb img{max-width:96%;max-height:96%}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2b2a27;color:#fff;padding:8px 16px;border-radius:20px;font-size:13px;z-index:10}
+#toast[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>ライフイベントスケジューラー（仮）</h1>
+<div id="warn" hidden>この環境では保存できません。入力はこのページを閉じると消えます。</div>
+
+<section class="card quick">
+  <h2>支払いをメモ（金額＋一言）</h2>
+  <div class="row">
+    <input type="number" id="qAmt" inputmode="numeric" placeholder="金額">
+    <input type="text" id="qNote" maxlength="80" placeholder="一言（例：自動車税）">
+    <button id="qBtn">記録</button>
+  </div>
+</section>
+
+<section class="card now" id="now"></section>
+
+<nav class="tabs" id="tabs">
+  <button data-t="year">年間表</button>
+  <button data-t="furu">ふるさと納税</button>
+  <button data-t="memo">支払いメモ</button>
+</nav>
+
+<div id="view"></div>
+
+<section class="card">
+  <h2>バックアップ（写真を含む）</h2>
+  <div class="row">
+    <button class="ghost" id="bkExp">書き出し</button>
+    <button class="ghost" id="bkImp">読み込み</button>
+  </div>
+  <div class="hint" style="margin-top:6px">データはこの端末のブラウザ内にだけあります。機種変更やブラウザのデータ消去に備えて、ときどき書き出してください。</div>
+</section>
+
+<footer>時期は目安です。実際の期限は自治体・勤務先・通知書で確認してください。</footer>
+</main>
+
+<div id="lb" hidden><img alt=""></div>
+<div id="toast" hidden></div>
+
+<script>
+const KEY='life-event-scheduler-v1';
+const MAXPH=3, MAXFILE=20*1024*1024, LONG=1280, MEMOLEN=80;
+const COMMON=[
+ {id:'c1',m:1,name:'ふるさと納税 ワンストップ特例の申請期限',todo:'申請書を郵送（例年1/10必着）'},
+ {id:'c2',m:2,name:'確定申告の準備・受付開始',todo:'必要書類を集める（例年2/16頃から受付）'},
+ {id:'c3',m:2,name:'固定資産税 第4期（自治体による）',todo:'納付書を確認'},
+ {id:'c4',m:3,name:'確定申告の期限',todo:'提出・納付（例年3/15頃）'},
+ {id:'c5',m:4,name:'固定資産税 納税通知書・第1期（自治体による）',todo:'納付書を確認'},
+ {id:'c6',m:5,name:'自動車税（種別割）の納付',todo:'通知書を確認して納付（例年5/31期限）'},
+ {id:'c7',m:6,name:'住民税の決定通知',todo:'通知書を確認'},
+ {id:'c8',m:7,name:'固定資産税 第2期（自治体による）',todo:'納付書を確認'},
+ {id:'c9',m:10,name:'保険料控除証明書が届き始める',todo:'届いたものを一か所にまとめる'},
+ {id:'c10',m:11,name:'年末調整の書類提出',todo:'控除証明書を添えて提出'},
+ {id:'c11',m:12,name:'ふるさと納税の年内締切',todo:'年内に決済を済ませる（12/31）'},
+ {id:'c12',m:12,name:'固定資産税 第3期（自治体による）',todo:'納付書を確認'}
+];
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const now=new Date(), CY=now.getFullYear(), CM=now.getMonth()+1;
+const todayStr=CY+'-'+pad(CM)+'-'+pad(now.getDate());
+
+let S={common:{},custom:[],furusato:[],memos:[]};
+try{const s=localStorage.getItem(KEY);if(s){const o=JSON.parse(s);S=Object.assign(S,o)}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));$('#warn').hidden=true}catch(e){$('#warn').hidden=false}}
+let toastT;
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+
+/* ---------- 写真（IndexedDB） ---------- */
+let dbp=null;
+function db(){
+  if(!dbp)dbp=new Promise((res,rej)=>{try{const r=indexedDB.open('les-photos',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e)}});
+  return dbp;
+}
+function tx(mode,fn){return db().then(d=>new Promise((res,rej)=>{const t=d.transaction('p',mode);const rq=fn(t.objectStore('p'));t.oncomplete=()=>res(rq&&rq.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)}))}
+const pPut=(id,b)=>tx('readwrite',s=>s.put(b,id));
+const pGet=id=>tx('readonly',s=>s.get(id));
+const pDel=id=>tx('readwrite',s=>s.delete(id)).catch(()=>{});
+const pClear=()=>tx('readwrite',s=>s.clear());
+const pAll=()=>db().then(d=>new Promise((res,rej)=>{const out=[];const rq=d.transaction('p').objectStore('p').openCursor();rq.onsuccess=()=>{const c=rq.result;if(c){out.push({id:c.key,blob:c.value});c.continue()}else res(out)};rq.onerror=()=>rej(rq.error)}));
+
+async function shrink(file){
+  let bmp;
+  try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}
+  catch(e){bmp=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(file)})}
+  const w=bmp.width||bmp.naturalWidth,h=bmp.height||bmp.naturalHeight,sc=Math.min(1,LONG/Math.max(w,h));
+  const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);
+  return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('toBlob')),'image/jpeg',0.8));
+}
+let urlCache={};
+function hydrate(root){
+  root.querySelectorAll('img[data-pid]').forEach(async im=>{
+    const pid=im.dataset.pid;
+    if(!urlCache[pid]){try{const b=await pGet(pid);if(b)urlCache[pid]=URL.createObjectURL(b)}catch(e){}}
+    if(urlCache[pid])im.src=urlCache[pid];else im.alt='読込失敗';
+  });
+}
+
+/* 対象オブジェクトの取得（写真・メモの持ち主） */
+function getObj(k,id,mk){
+  if(k==='common')return S.common[id]||(mk?(S.common[id]={}):null);
+  if(k==='custom')return S.custom.find(x=>x.id===id);
+  if(k==='furu')return S.furusato.find(x=>x.id===id);
+  if(k==='memo')return S.memos.find(x=>x.id===id);
+}
+function widgetInner(k,id){
+  const o=getObj(k,id)||{},ph=o.photos||[];
+  return ph.map(p=>'<div class="th"><img class="zoom" data-pid="'+p+'" alt=""><button class="del" data-del="photo" data-arm="削除" data-id="'+p+'">×</button></div>').join('')
+    +(ph.length<MAXPH?'<button class="ghost small" data-addph="1">＋写真</button>':'<span class="hint">写真は'+MAXPH+'枚まで</span>');
+}
+const widget=(k,id)=>'<div class="pw" data-k="'+k+'" data-id="'+id+'">'+widgetInner(k,id)+'</div>';
+function refreshWidget(k,id){document.querySelectorAll('.pw').forEach(w=>{if(w.dataset.k===k&&w.dataset.id===id){w.innerHTML=widgetInner(k,id);hydrate(w)}})}
+function pickPhoto(k,id){
+  const o=getObj(k,id,true);if(!o)return;
+  if((o.photos||[]).length>=MAXPH){toast('写真は'+MAXPH+'枚までです');return}
+  const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
+  inp.onchange=async()=>{
+    const f=inp.files[0];if(!f)return;
+    if(f.size>MAXFILE){toast('大きすぎます（20MBまで）');return}
+    try{const b=await shrink(f);const pid=uid();await pPut(pid,b);(o.photos=o.photos||[]).push(pid);save();refreshWidget(k,id)}
+    catch(e){toast('写真を保存できませんでした')}
+  };
+  inp.click();
+}
+function dropPhotos(o){(o&&o.photos||[]).forEach(p=>pDel(p))}
+
+/* ---------- データ ---------- */
+function eventsFor(y){
+  const out=[];
+  COMMON.forEach(c=>{const o=S.common[c.id]||{};
+    out.push({kind:'common',id:c.id,m:c.m,name:c.name,todo:o.todo!=null?o.todo:c.todo,amount:o.amount||'',memo:o.memo||''});});
+  S.custom.forEach(c=>{
+    if(c.repeat==='biennial' && ((((y-c.base)%2)+2)%2)!==0) return;
+    out.push({kind:'custom',id:c.id,m:c.m,name:c.name,todo:c.todo||'',amount:c.amount||'',memo:c.memo||'',repeat:c.repeat,base:c.base});});
+  return out;
+}
+function yen(v){const n=Number(v);return (v!==''&&!isNaN(n))?'¥'+n.toLocaleString():esc(v)}
+let tab='year', vy=CY, fy=CY;
+
+/* ---------- 今月・翌月 ---------- */
+function renderNow(){
+  const nm=CM===12?1:CM+1, ny=CM===12?CY+1:CY;
+  const part=(y,m,label)=>{
+    const ev=eventsFor(y).filter(e=>e.m===m);
+    return '<div class="mh">'+label+'（'+m+'月）</div>'+(ev.length?ev.map(e=>
+      '<div class="item"><div class="t">'+esc(e.name)+'</div><div class="d">'+esc(e.todo)+(e.amount?' ／ '+esc(e.amount):'')+(e.memo?' ／ '+esc(e.memo):'')+'</div></div>').join('')
+      :'<div class="empty">予定なし</div>');
+  };
+  $('#now').innerHTML='<h2>今月・翌月のイベント</h2>'+part(CY,CM,'今月')+part(ny,nm,'翌月');
+}
+
+/* ---------- 年間表 ---------- */
+function evHTML(e){
+  const d='data-kind="'+e.kind+'" data-id="'+e.id+'"';
+  let h='<details class="ev"><summary><span class="nm">'+esc(e.name)+(e.kind==='custom'?'<span class="tag">自分'+(e.repeat==='biennial'?'・2年ごと':'')+'</span>':'')+'</span><span class="am">'+(e.amount?esc(e.amount):'')+'</span></summary><div class="body">';
+  if(e.kind==='custom'){
+    h+='<div><label>名前</label><input type="text" '+d+' data-f="name" value="'+esc(e.name)+'"></div>';
+    h+='<div class="grid2"><div><label>月</label><select '+d+' data-f="m">'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'"'+(e.m===i+1?' selected':'')+'>'+(i+1)+'月</option>').join('')+'</select></div>';
+    h+='<div><label>繰り返し</label><select '+d+' data-f="repeat"><option value="yearly"'+(e.repeat==='yearly'?' selected':'')+'>毎年</option><option value="biennial"'+(e.repeat==='biennial'?' selected':'')+'>2年ごと</option></select></div></div>';
+    if(e.repeat==='biennial') h+='<div><label>該当する年（どこか1回分の西暦）</label><input type="number" '+d+' data-f="base" value="'+e.base+'"></div>';
+  }
+  h+='<div><label>やること</label><input type="text" '+d+' data-f="todo" value="'+esc(e.todo)+'"></div>';
+  h+='<div><label>金額メモ</label><input type="text" '+d+' data-f="amount" value="'+esc(e.amount)+'" placeholder="例：約4万円"></div>';
+  h+='<div><label>一言メモ（'+MEMOLEN+'字まで）</label><input type="text" maxlength="'+MEMOLEN+'" '+d+' data-f="memo" value="'+esc(e.memo)+'"></div>';
+  h+='<div>'+widget(e.kind,e.id)+'</div>';
+  if(e.kind==='custom') h+='<div><button class="del" data-del="custom" data-id="'+e.id+'">削除</button></div>';
+  return h+'</div></details>';
+}
+
+function renderYear(){
+  const ev=eventsFor(vy);
+  let h='<div class="yr"><button class="ghost" data-y="-1">◀</button><b>'+vy+'年</b><button class="ghost" data-y="1">▶</button></div>';
+  for(let m=1;m<=12;m++){
+    const l=ev.filter(e=>e.m===m);
+    h+='<div class="month'+(vy===CY&&m===CM?' cur':'')+'"><div class="mt">'+m+'月</div>'+(l.length?l.map(evHTML).join(''):'<div class="empty" style="padding:0 4px 4px">—</div>')+'</div>';
+  }
+  h+='<details class="card"><summary style="cursor:pointer;font-weight:600">＋ 自分のイベントを追加</summary><div style="display:grid;gap:8px;margin-top:10px">'
+   +'<div><label>名前（車検、保険の更新、免許更新、賃貸更新、サブスク年払いなど）</label><input type="text" id="aName"></div>'
+   +'<div class="grid2"><div><label>月</label><select id="aM">'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'"'+(i+1===CM?' selected':'')+'>'+(i+1)+'月</option>').join('')+'</select></div>'
+   +'<div><label>繰り返し</label><select id="aRep"><option value="yearly">毎年</option><option value="biennial">2年ごと</option></select></div></div>'
+   +'<div id="aBaseW" hidden><label>次に該当する年（西暦）</label><input type="number" id="aBase" value="'+CY+'"></div>'
+   +'<div><label>金額メモ</label><input type="text" id="aAmt"></div>'
+   +'<div><label>やること</label><input type="text" id="aTodo"></div>'
+   +'<div><button id="aBtn">追加</button></div></div></details>';
+  h+='<div class="card"><h2>カレンダーへ書き出し（'+vy+'年・各月1日の終日予定）</h2><div class="row"><button id="icsBtn">.ics を保存</button></div>'
+   +'<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">保存できないときはここからコピー</summary><textarea id="icsText" readonly></textarea></details></div>';
+  $('#view').innerHTML=h;
+}
+
+/* ---------- ふるさと納税 ---------- */
+function renderFuru(){
+  const list=S.furusato.filter(f=>(f.date||'').slice(0,4)===String(fy)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const total=list.reduce((s,f)=>s+(Number(f.amount)||0),0);
+  const pend=list.filter(f=>!f.onestop).length;
+  let h='<div class="yr"><button class="ghost" data-fy="-1">◀</button><b>'+fy+'年</b><button class="ghost" data-fy="1">▶</button></div>';
+  h+='<div class="card"><h2>年間合計</h2><div class="total">¥'+total.toLocaleString()+'</div><div class="hint">'+list.length+'件'+(pend?' ／ ワンストップ未申請 '+pend+'件':'')+'</div></div>';
+  h+='<div class="card list">'+(list.length?list.map(f=>
+    '<div class="it"><input type="checkbox" data-fo="'+f.id+'"'+(f.onestop?' checked':'')+' title="ワンストップ特例 申請済み"><div class="main"><div>'+esc(f.town)+' ／ '+yen(f.amount)+'</div><div class="sub">'+esc(f.gift)+'　'+esc(f.date)+'　'+(f.onestop?'申請済み':'未申請')+'</div></div><button class="del" data-del="furu" data-id="'+f.id+'">削除</button>'
+    +'<div class="extra"><input type="text" maxlength="'+MEMOLEN+'" data-kind="furu" data-id="'+f.id+'" data-f="memo" value="'+esc(f.memo||'')+'" placeholder="一言メモ（'+MEMOLEN+'字まで）">'+widget('furu',f.id)+'</div></div>').join('')
+    :'<div class="empty">この年の記録はありません</div>')+'</div>';
+  h+='<details class="card"><summary style="cursor:pointer;font-weight:600">＋ 寄附を記録</summary><div style="display:grid;gap:8px;margin-top:10px">'
+   +'<div><label>自治体</label><input type="text" id="fTown"></div>'
+   +'<div class="grid2"><div><label>金額（円）</label><input type="number" id="fAmt" inputmode="numeric"></div><div><label>申込日</label><input type="date" id="fDate" value="'+(fy===CY?todayStr:fy+'-01-01')+'"></div></div>'
+   +'<div><label>返礼品（頼んだもの）</label><input type="text" id="fGift"></div>'
+   +'<div><label>一言メモ（'+MEMOLEN+'字まで）</label><input type="text" id="fMemo" maxlength="'+MEMOLEN+'"></div>'
+   +'<label style="display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink)"><input type="checkbox" id="fOne"> ワンストップ特例 申請済み</label>'
+   +'<div class="hint">写真は追加後、一覧から付けられます。</div>'
+   +'<div><button id="fBtn">追加</button></div></div></details>';
+  $('#view').innerHTML=h;
+}
+
+/* ---------- 支払いメモ ---------- */
+function renderMemo(){
+  const l=S.memos.slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
+  $('#view').innerHTML='<div class="card list"><h2>支払いメモ（新しい順）</h2>'+(l.length?l.map(x=>
+    '<div class="it"><div class="main"><div>'+(x.amount!==''?yen(x.amount)+' ／ ':'')+esc(x.note)+'</div><div class="sub">'+esc(x.date)+'</div></div><button class="del" data-del="memo" data-id="'+x.id+'">削除</button><div class="extra">'+widget('memo',x.id)+'</div></div>').join('')
+    :'<div class="empty">まだ記録がありません。上の入力欄から追加できます。</div>')+'</div>';
+}
+
+function render(){
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  renderNow();
+  if(tab==='year')renderYear();else if(tab==='furu')renderFuru();else renderMemo();
+  if(tab==='year'){$('#icsText').value=buildIcs(vy);}
+  hydrate($('#view'));
+}
+
+/* ---------- ICS ---------- */
+function icsEsc(s){return String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n')}
+function buildIcs(y){
+  const st=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//life-event-scheduler//JA','CALSCALE:GREGORIAN'];
+  eventsFor(y).forEach(e=>{
+    const d=y+pad(e.m)+'01', n=new Date(y,e.m-1,2), de=n.getFullYear()+pad(n.getMonth()+1)+pad(n.getDate());
+    const desc=[e.todo,e.amount,e.memo].filter(Boolean).join(' / ');
+    L.push('BEGIN:VEVENT','UID:'+e.kind+e.id+'-'+y+'@life-event-scheduler','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+de,'SUMMARY:'+icsEsc(e.name),'DESCRIPTION:'+icsEsc(desc),'END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return L.join('\r\n');
+}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}
+
+/* ---------- バックアップ ---------- */
+const b2d=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)});
+function d2b(u){const i=u.indexOf(','),m=/data:([^;]+)/.exec(u.slice(0,i));const bin=atob(u.slice(i+1)),a=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)a[k]=bin.charCodeAt(k);return new Blob([a],{type:m?m[1]:'image/jpeg'})}
+async function exportBk(){
+  try{
+    const ps=await pAll().catch(()=>[]);const photos=[];
+    for(const p of ps)photos.push({id:p.id,data:await b2d(p.blob)});
+    const txt=JSON.stringify({app:'life-event-scheduler',v:1,state:S,photos});
+    download(new Blob([txt],{type:'application/json'}),'les-backup-'+todayStr+'.json');
+    toast('書き出しました（写真'+photos.length+'枚）');
+  }catch(e){toast('書き出せませんでした')}
+}
+function importBk(){
+  const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
+  inp.onchange=async()=>{
+    const f=inp.files[0];if(!f)return;
+    try{
+      const d=JSON.parse(await f.text());
+      if(d.app!=='life-event-scheduler'||!d.state)throw new Error('format');
+      await pClear().catch(()=>{});
+      for(const p of d.photos||[])await pPut(p.id,d2b(p.data));
+      Object.values(urlCache).forEach(u=>URL.revokeObjectURL(u));urlCache={};
+      S=Object.assign({common:{},custom:[],furusato:[],memos:[]},d.state);
+      save();render();toast('読み込みました');
+    }catch(e){toast('読み込めませんでした（ファイルを確認してください）')}
+  };
+  inp.click();
+}
+
+/* ---------- イベント ---------- */
+$('#qBtn').onclick=()=>{
+  const a=$('#qAmt').value.trim(), n=$('#qNote').value.trim().slice(0,MEMOLEN);
+  if(!a&&!n)return;
+  S.memos.push({id:uid(),ts:Date.now(),date:todayStr,amount:a,note:n});
+  save();$('#qAmt').value='';$('#qNote').value='';
+  $('#qBtn').textContent='記録しました';setTimeout(()=>$('#qBtn').textContent='記録',1200);
+  if(tab==='memo')render();
+};
+$('#tabs').onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;render();}};
+$('#bkExp').onclick=exportBk;
+$('#bkImp').onclick=e=>{
+  const t=e.target;
+  if(t.dataset.armed!=='1'){t.dataset.armed='1';t.textContent='現在のデータを上書き。もう一度タップ';setTimeout(()=>{t.dataset.armed='';t.textContent='読み込み'},4000);return;}
+  t.dataset.armed='';t.textContent='読み込み';importBk();
+};
+$('#lb').onclick=()=>{$('#lb').hidden=true};
+
+document.addEventListener('input',e=>{
+  const t=e.target,f=t.dataset.f;if(!f)return;
+  const k=t.dataset.kind;
+  const o=getObj(k,t.dataset.id,true);if(!o)return;
+  if(k==='custom'&&(f==='m'||f==='base'))return; // select/number は change で処理
+  o[f]=t.value;
+  save();
+  const det=t.closest('details.ev');
+  if(det){const sum=det.querySelector('summary');
+    if(f==='amount')sum.querySelector('.am').textContent=t.value;
+    if(f==='name')sum.querySelector('.nm').firstChild.textContent=t.value;}
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='aRep'){$('#aBaseW').hidden=t.value!=='biennial';return;}
+  if(t.dataset.fo){const f=S.furusato.find(x=>x.id===t.dataset.fo);if(f){f.onestop=t.checked;save();render();}return;}
+  const f=t.dataset.f;if(!f)return;
+  if(t.dataset.kind==='custom'){
+    const o=S.custom.find(c=>c.id===t.dataset.id);if(!o)return;
+    if(f==='m')o.m=Number(t.value);
+    else if(f==='repeat'){o.repeat=t.value;if(!o.base)o.base=vy;}
+    else if(f==='base')o.base=Number(t.value)||CY;
+    else return renderNow();
+    save();render();
+  }else renderNow();
+});
+
+document.addEventListener('click',e=>{
+  const t=e.target;
+  if(t.dataset.y){vy+=Number(t.dataset.y);render();return;}
+  if(t.dataset.fy){fy+=Number(t.dataset.fy);render();return;}
+  if(t.classList.contains('zoom')&&t.src){$('#lb img').src=t.src;$('#lb').hidden=false;return;}
+  if(t.dataset.addph){const w=t.closest('.pw');if(w)pickPhoto(w.dataset.k,w.dataset.id);return;}
+  if(t.dataset.del){
+    if(t.dataset.armed!=='1'){
+      t.dataset.armed='1';t.dataset.orig=t.textContent;t.textContent=t.dataset.arm||'本当に削除？';
+      setTimeout(()=>{if(t.isConnected){t.dataset.armed='';t.textContent=t.dataset.orig}},3000);return;
+    }
+    const id=t.dataset.id,k=t.dataset.del;
+    if(k==='photo'){
+      const w=t.closest('.pw');if(!w)return;
+      const o=getObj(w.dataset.k,w.dataset.id);
+      if(o){o.photos=(o.photos||[]).filter(p=>p!==id);save();}
+      pDel(id);refreshWidget(w.dataset.k,w.dataset.id);return;
+    }
+    if(k==='custom'){dropPhotos(getObj('custom',id));S.custom=S.custom.filter(x=>x.id!==id);}
+    if(k==='furu'){dropPhotos(getObj('furu',id));S.furusato=S.furusato.filter(x=>x.id!==id);}
+    if(k==='memo'){dropPhotos(getObj('memo',id));S.memos=S.memos.filter(x=>x.id!==id);}
+    save();render();return;
+  }
+  if(t.id==='aBtn'){
+    const name=$('#aName').value.trim();if(!name){$('#aName').focus();return;}
+    const rep=$('#aRep').value;
+    S.custom.push({id:uid(),name,m:Number($('#aM').value),repeat:rep,base:Number($('#aBase').value)||CY,amount:$('#aAmt').value.trim(),todo:$('#aTodo').value.trim()});
+    save();render();return;
+  }
+  if(t.id==='fBtn'){
+    const town=$('#fTown').value.trim();if(!town){$('#fTown').focus();return;}
+    S.furusato.push({id:uid(),town,amount:$('#fAmt').value.trim(),gift:$('#fGift').value.trim(),memo:$('#fMemo').value.trim().slice(0,MEMOLEN),date:$('#fDate').value||todayStr,onestop:$('#fOne').checked});
+    const y=Number(($('#fDate').value||todayStr).slice(0,4));if(y)fy=y;
+    save();render();return;
+  }
+  if(t.id==='icsBtn'){
+    try{download(new Blob([buildIcs(vy)],{type:'text/calendar'}),'life-events-'+vy+'.ics')}catch(err){}
+  }
+});
+
+render();
+</script>
+</body>
+</html>
