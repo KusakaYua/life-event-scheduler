@@ -78,6 +78,7 @@ footer{color:var(--sub);font-size:12px;margin-top:20px}
     <input type="text" id="qNote" maxlength="80" placeholder="一言（例：自動車税）">
     <button id="qBtn">記録</button>
   </div>
+  <div style="margin-top:8px"><label for="qDate">日付（数日前の支払いは変更）</label><input type="date" id="qDate"></div>
 </section>
 
 <section class="card now" id="now"></section>
@@ -286,8 +287,8 @@ function renderFuru(){
 
 /* ---------- 支払いメモ ---------- */
 function renderMemo(){
-  const l=S.memos.slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
-  $('#view').innerHTML='<div class="card list"><h2>支払いメモ（新しい順）</h2>'+(l.length?l.map(x=>
+  const l=S.memos.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.ts||0)-(a.ts||0));
+  $('#view').innerHTML='<div class="card list"><h2>支払いメモ（日付の新しい順）</h2>'+(l.length?l.map(x=>
     '<div class="it"><div class="main"><div>'+(x.amount!==''?yen(x.amount)+' ／ ':'')+esc(x.note)+'</div><div class="sub">'+esc(x.date)+'</div></div><button class="del" data-del="memo" data-id="'+x.id+'">削除</button><div class="extra">'+widget('memo',x.id)+'</div></div>').join('')
     :'<div class="empty">まだ記録がありません。上の入力欄から追加できます。</div>')+'</div>';
 }
@@ -350,8 +351,8 @@ function importBk(){
 $('#qBtn').onclick=()=>{
   const a=$('#qAmt').value.trim(), n=$('#qNote').value.trim().slice(0,MEMOLEN);
   if(!a&&!n)return;
-  S.memos.push({id:uid(),ts:Date.now(),date:todayStr,amount:a,note:n});
-  save();$('#qAmt').value='';$('#qNote').value='';
+  S.memos.push({id:uid(),ts:Date.now(),date:$('#qDate').value||todayStr,amount:a,note:n});
+  save();$('#qAmt').value='';$('#qNote').value='';$('#qDate').value=todayStr;
   $('#qBtn').textContent='記録しました';setTimeout(()=>$('#qBtn').textContent='記録',1200);
   if(tab==='memo')render();
 };
@@ -431,6 +432,7 @@ document.addEventListener('click',e=>{
   }
 });
 
+$('#qDate').value=todayStr;
 render();
 </script>
 </body>
