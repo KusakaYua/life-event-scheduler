@@ -1,0 +1,75 @@
+// 保存データの形と読み書き。v1は端末内（localStorage）保存。
+// サーバー保存に移るときは load/save の中身だけ差し替えれば済むよう、画面側はこの2関数しか使わない。
+
+export const STORAGE_KEY = 'okane-no-shitsuji:v1';
+export const BACKUP_APP = 'okane-no-shitsuji';
+export const SCHEMA_VERSION = 1;
+
+export function defaultProfile() {
+  return {
+    done: false,
+    startedAt: null, // 最初に診断した日。これより前の期限は「期限超過」に数えない
+    car: false, housing: null, work: null, furusato: false, insurance: false,
+    income: null, jobchange: false, move: false,
+    eventDates: { jobchange: null, move: null },
+  };
+}
+
+export function defaultState() {
+  return {
+    v: SCHEMA_VERSION,
+    profile: defaultProfile(),
+    settings: {},   // テンプレート項目ごとの個別設定 { [id]: { month, day, every, baseYear, amount, todo, hidden } }
+    customs: [],    // カスタム項目 { id, title, todo, freq, month, day, year, preset, amount }
+    checks: {},     // 払った（済んだ）チェック { [occurrenceKey]: 'YYYY-MM-DD' }
+    furusato: [],   // { id, city, amount, item, date, onestop }
+    payments: [],   // 支払いメモ { id, date, amount, note }
+    plan: 'free',
+  };
+}
+
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+
+// 読み込んだデータを既定の形に合わせる（壊れた・古い形のデータで画面が落ちないように）
+export function normalize(raw) {
+  const d = defaultState();
+  if (!isObj(raw)) return d;
+  return {
+    v: SCHEMA_VERSION,
+    profile: { ...d.profile, ...(isObj(raw.profile) ? raw.profile : {}),
+      eventDates: { ...d.profile.eventDates, ...(isObj(raw.profile?.eventDates) ? raw.profile.eventDates : {}) } },
+    settings: isObj(raw.settings) ? raw.settings : {},
+    customs: Array.isArray(raw.customs) ? raw.customs : [],
+    checks: isObj(raw.checks) ? raw.checks : {},
+    furusato: Array.isArray(raw.furusato) ? raw.furusato : [],
+    payments: Array.isArray(raw.payments) ? raw.payments : [],
+    plan: typeof raw.plan === 'string' ? raw.plan : 'free',
+  };
+}
+
+export function load(storage) {
+  try {
+    const s = storage.getItem(STORAGE_KEY);
+    return s ? normalize(JSON.parse(s)) : defaultState();
+  } catch {
+    return defaultState();
+  }
+}
+
+// 保存に失敗したら false（プライベートモード等）。画面側で警告を出す
+export function save(storage, state) {
+  try { storage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; } catch { return false; }
+}
+
+export function toBackup(state, now = new Date()) {
+  return { app: BACKUP_APP, v: SCHEMA_VERSION, exportedAt: now.toISOString(), state };
+}
+
+// バックアップの形式チェック。別アプリのJSONや試作版のJSONを読み込んで上書きする事故を防ぐ
+export function fromBackup(obj) {
+  if (!isObj(obj) || obj.app !== BACKUP_APP || !isObj(obj.state)) throw new Error('形式が違います');
+  if (typeof obj.v !== 'number' || obj.v > SCHEMA_VERSION) throw new Error('新しい版のデータです');
+  return normalize(obj.state);
+}
+
+export const newId = (prefix = '') => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

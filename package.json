@@ -1,0 +1,10 @@
+{
+  "name": "okane-no-shitsuji",
+  "private": true,
+  "type": "module",
+  "description": "お金の執事（ライフイベントスケジューラー）。依存パッケージ・ビルドなし。",
+  "scripts": {
+    "test": "node --test",
+    "start": "python -m http.server 8080 --directory app"
+  }
+}

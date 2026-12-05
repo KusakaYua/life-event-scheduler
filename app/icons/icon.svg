@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 仮アイコン：タキシードベスト。ストア提出時はPNG各サイズを別途用意する -->
+  <rect width="512" height="512" rx="112" fill="#F6EEDA"/>
+  <path d="M154 96 L256 186 L358 96 L422 146 L398 440 L114 440 L90 146 Z" fill="#3E4A3D"/>
+  <path d="M206 96 L256 186 L306 96 L282 300 L256 344 L230 300 Z" fill="#FFFFFF"/>
+  <path d="M222 128 L256 154 L290 128 L290 168 L256 154 L222 168 Z" fill="#333333"/>
+  <circle cx="256" cy="378" r="14" fill="#C8A24A"/>
+  <circle cx="256" cy="420" r="14" fill="#C8A24A"/>
+  <path d="M310 290 L372 278" stroke="#C8A24A" stroke-width="14" stroke-linecap="round"/>
+</svg>
