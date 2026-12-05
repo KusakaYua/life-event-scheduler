@@ -144,3 +144,28 @@ test('金額が入っていない支払い（納付・更新型）だけを数�
   // 車あり：自動車税（入力済み）・車検・任意保険（未入力）。年末調整などの手続きは数えない
   assert.ok(r.warnings.some(w => w === '金額が入っていない支払いが2件あります（表には入っていません。項目を押して金額を入れると流れます）'));
 });
+
+test('保存データ：ライフプランの入力は壊れた形でも既定の形に直る', async () => {
+  const { normalize, defaultState } = await import('../app/js/state.js');
+  assert.deepEqual(defaultState().lifeplan, { people: [], livingBand: null, savingsBand: null, events: [] });
+  const n = normalize({ lifeplan: { people: [{ name: 'a', birth: '1990-01-01', relation: 'boss', pensionPerYear: 1.5 }, 3], events: [{ year: '2030' }, { year: 2030, label: 'x', amount: 100 }] } });
+  assert.equal(n.lifeplan.people.length, 1);
+  assert.equal(n.lifeplan.people[0].relation, 'other');
+  assert.equal(n.lifeplan.people[0].pensionPerYear, null); // 円の整数以外は捨てる
+  assert.ok(n.lifeplan.people[0].id);
+  assert.deepEqual(n.lifeplan.events.map(e => e.year), [2030]);
+  assert.equal(normalize({}).lifeplan.livingBand, null);
+});
+
+test('CSV：見出しに年、過去の年のお金は空欄、カンマを含む名前はくくる', async () => {
+  const { planToCsv } = await import('../app/js/lifeplan.js');
+  const r = buildPlan({
+    input: { people: [me({ name: 'a,b', incomeBand: 'u300' })], livingBand: 'u15', savingsBand: 'u100', events: [] },
+    ctx: ctx({}), today: '2026-01-15', rates: ZERO,
+  });
+  const lines = planToCsv(r).trim().split('\r\n');
+  assert.equal(lines[0].split(',').slice(0, 4).join(','), '項目,2024,2025,2026');
+  assert.match(lines[1], /^"a,b（年齢）",34,35,36,/);
+  const bal = lines.find(l => l.startsWith('貯蓄残高')).split(',');
+  assert.deepEqual(bal.slice(1, 4), ['', '', '1500000']);
+});

@@ -1,0 +1,286 @@
+// ライフプランタブの画面。計算は js/lifeplan.js（buildPlan）に任せ、ここは表示と入力の受け渡しだけ。
+// main.js から app（state・commit・ctx など）を受け取って使う。
+
+import { buildPlan, planToCsv } from './lifeplan.js';
+import { ASSUMPTIONS, INCOME_BANDS, LIVING_BANDS, SAVINGS_BANDS, DEFAULTS, LIFEPLAN_META, RETIRE_SOURCE, SCHOOL_SOURCE } from '../data/lifeplan.js';
+import { defaultLifeplan, newId } from './state.js';
+import { parseYen } from './money.js';
+import { h, toast, armedButton, openSheet, download, bubble } from './dom.js';
+
+const RELATIONS = [['self', '本人'], ['spouse', '配偶者'], ['child', '子ども'], ['other', 'その他の家族']];
+const relLabel = r => RELATIONS.find(([k]) => k === r)?.[1] || '';
+const man = n => (n == null ? '' : Math.round(n / 10_000).toLocaleString('ja-JP')); // 表は万円
+const pct = r => `${Math.round(r * 1000) / 10}%`;
+
+let open = new Set(); // 開いているカテゴリ
+let scrollLeft = null; // 再描画で横スクロール位置を保つ（null なら今年に合わせる）
+
+function field(label, control, hint) {
+  return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), control, hint ? h('span', { class: 'field-hint' }, hint) : null);
+}
+function bandSelect(bands, value, emptyLabel = '選ぶ') {
+  return h('select', null, h('option', { value: '', selected: !value }, emptyLabel),
+    bands.map(b => h('option', { value: b.value, selected: value === b.value }, b.label)));
+}
+
+export function viewPlan(app) {
+  app_rerender = app.render;
+  const lp = app.state.lifeplan;
+  const self = lp.people.find(p => p.relation === 'self');
+  const out = [];
+
+  out.push(h('p', { class: 'plan-local' }, '入力はこの端末の中だけに保存され、外には送りません。'));
+
+  if (!self || !self.birth) {
+    out.push(bubble('生年月日と、ざっくりした金額（幅で選ぶだけ）から、先の見通しの表を作ります。正確な金額はいりません。'));
+    out.push(setupCard(app, self));
+  } else {
+    const plan = buildPlan({ input: lp, ctx: app.ctx(), today: app.today });
+    out.push(summary(plan));
+    out.push(table(plan));
+    if (plan.warnings.length) out.push(h('ul', { class: 'plan-warn' }, plan.warnings.map(w => h('li', null, w))));
+    out.push(inputsCard(app));
+    out.push(eventsCard(app, plan));
+    out.push(dataCard(app, plan));
+  }
+  out.push(assumptionsCard());
+  return out;
+}
+
+// ───── はじめの入力 ─────
+function setupCard(app, self) {
+  const name = h('input', { type: 'text', value: self?.name || '', placeholder: '例：ゆあ', autocomplete: 'off' });
+  const birth = h('input', { type: 'date', value: self?.birth || '', max: app.today });
+  const income = bandSelect(INCOME_BANDS, self?.incomeBand ?? app.state.profile.income, '働いていない・答えない');
+  const living = bandSelect(LIVING_BANDS, app.state.lifeplan.livingBand);
+  const savings = bandSelect(SAVINGS_BANDS, app.state.lifeplan.savingsBand);
+  return h('section', { class: 'list-card form-card' },
+    h('h2', { class: 'plan-h' }, 'はじめに4つだけ'),
+    field('あなたの呼び名', name),
+    field('生年月日', birth, '年齢の行と、退職・年金の年を出すのに使います'),
+    field('年収（税込み・ざっくり）', income, '診断で答えた帯が入っています'),
+    field('毎月の生活費', living, '家賃・ローン・月払いの保険料も含めて。年1回の支払いは、登録した項目の金額が別に入ります'),
+    field('今の貯蓄（すぐ使える預貯金）', savings),
+    h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => {
+      if (!birth.value) { toast('生年月日を入れてください'); return; }
+      const lp = app.state.lifeplan;
+      const p = self || { id: newId('lp-'), relation: 'self', retireAge: null, pensionPerYear: null, pensionStartAge: null };
+      Object.assign(p, { name: name.value.trim(), birth: birth.value, incomeBand: income.value || null });
+      if (!self) lp.people.unshift(p);
+      lp.livingBand = living.value || null;
+      lp.savingsBand = savings.value || null;
+      scrollLeft = null;
+      app.commit();
+    } }, '表を作る'));
+}
+
+// ───── 表の上の要約 ─────
+function summary(plan) {
+  const last = plan.years.at(-1);
+  const msg = plan.firstShort
+    ? `この前提だと、${plan.firstShort}年に貯蓄がマイナスになる見込みです。`
+    : `この前提だと、${last}年まで貯蓄はマイナスになりません。`;
+  return h('section', { class: 'card plan-summary' },
+    h('div', { class: 'plan-summary-head' }, h('span', { class: 'eyebrow' }, '見通し'), h('span', { class: 'plan-badge' }, '目安')),
+    h('p', null, msg),
+    h('p', { class: 'muted' }, '機械計算の目安です（AIは使っていません）。前提は下の「前提と根拠」にあります。'));
+}
+
+// ───── 表 ─────
+function table(plan) {
+  const { years, thisYear } = plan;
+  const evYears = new Set(plan.events.map(e => e.year));
+  const colCls = y => [y === thisYear ? 'is-now' : '', y < thisYear ? 'is-past' : '', evYears.has(y) ? 'has-ev' : ''].filter(Boolean).join(' ');
+  const money = (vals, { neg = false } = {}) => years.map(y => {
+    if (y < thisYear) return h('td', { class: colCls(y) }, '');
+    const v = vals[y] ?? 0;
+    return h('td', { class: `${colCls(y)}${neg && v < 0 ? ' is-neg' : ''}` }, v ? man(v) : '');
+  });
+  const tr = (label, cells, cls = '') => h('tr', { class: cls }, h('th', { scope: 'row' }, label), cells);
+  const toggle = (key, label) => h('button', { type: 'button', class: 'plan-toggle', 'aria-expanded': String(open.has(key)),
+    onclick: e => { open.has(key) ? open.delete(key) : open.add(key); keepScroll(e.target); app_rerender(); } }, `${label} ${open.has(key) ? '▲' : '▼'}`);
+
+  const rows = [];
+  rows.push(h('tr', { class: 'plan-yr' }, h('th', { scope: 'col', class: 'plan-corner' }, '年'),
+    years.map(y => h('th', { scope: 'col', class: colCls(y), dataset: { year: y } }, y === thisYear ? `${y}（今年）` : String(y)))));
+  for (const p of plan.people) {
+    rows.push(tr(`${p.name || relLabel(p.relation)}`, years.map(y => h('td', { class: colCls(y) }, p.ages[y] != null ? `${p.ages[y]}歳` : '')), 'plan-age'));
+  }
+  rows.push(tr('出来事', years.map(y => h('td', { class: `${colCls(y)} plan-ev` },
+    plan.events.filter(e => e.year === y).map(e => h('span', { class: 'plan-ev-chip' }, e.label)))), 'plan-evrow'));
+
+  rows.push(tr(toggle('income', '収入'), money(plan.income.total), 'plan-sum'));
+  if (open.has('income')) for (const r of plan.income.rows) rows.push(tr(r.label, money(r.values), 'plan-sub'));
+
+  rows.push(tr('生活費', money(plan.expense.living.values)));
+  for (const c of plan.expense.categories) {
+    rows.push(tr(toggle(c.key, c.label), money(c.values)));
+    if (open.has(c.key)) for (const it of c.items) rows.push(tr(it.label, money(it.values), 'plan-sub'));
+  }
+  rows.push(tr('支出合計', money(plan.expense.total), 'plan-sum'));
+  rows.push(tr('年間収支', money(plan.net, { neg: true })));
+  rows.push(tr('貯蓄残高', money(plan.balance, { neg: true }), 'plan-sum plan-bal'));
+
+  const scroller = h('div', { class: 'plan-scroll', tabindex: '0', 'aria-label': 'ライフプラン表（横にスクロールできます）',
+    onscroll: e => { scrollLeft = e.target.scrollLeft; } },
+    h('table', { class: 'plan-table' }, h('caption', { class: 'visually-hidden' }, 'ライフプラン表（単位：万円）'), h('tbody', null, rows)));
+  // 描画のあと、今年の列が左端（見出し列のすぐ右）に来るように合わせる。開閉で描き直したときは位置を保つ
+  requestAnimationFrame(() => {
+    if (scrollLeft != null) { scroller.scrollLeft = scrollLeft; return; }
+    const now = scroller.querySelector('th.is-now');
+    const head = scroller.querySelector('th.plan-corner');
+    if (now && head) scroller.scrollLeft = now.offsetLeft - head.offsetWidth;
+  });
+  return h('section', { class: 'list-card plan-card' },
+    h('div', { class: 'list-head' }, h('h2', null, 'ライフプラン表'),
+      h('span', { class: 'list-head-sub' }, `単位：万円 ・ 今年は残り${plan.remainMonths}か月分`)),
+    scroller,
+    h('p', { class: 'list-note' }, '横にスクロールすると先の年が見られます。▼で中身を開けます。色の付いた列は出来事のある年です。'));
+}
+
+// 開閉の描き直し：main.js の render を呼ぶ（viewPlan に渡された app.render を保持）
+let app_rerender = () => {};
+function keepScroll(el) {
+  const sc = el.closest('.plan-scroll');
+  if (sc) scrollLeft = sc.scrollLeft;
+}
+
+// ───── 入力（人・生活費・貯蓄） ─────
+function inputsCard(app) {
+  const lp = app.state.lifeplan;
+  const living = bandSelect(LIVING_BANDS, lp.livingBand);
+  const savings = bandSelect(SAVINGS_BANDS, lp.savingsBand);
+  living.addEventListener('change', () => { lp.livingBand = living.value || null; app.commit(); });
+  savings.addEventListener('change', () => { lp.savingsBand = savings.value || null; app.commit(); });
+  const people = [...lp.people].sort((a, b) => RELATIONS.findIndex(([k]) => k === a.relation) - RELATIONS.findIndex(([k]) => k === b.relation));
+  return h('section', { class: 'list-card' },
+    h('div', { class: 'list-head' }, h('h2', null, '家族と金額')),
+    people.map(p => h('button', { type: 'button', class: 'row row-btn', onclick: () => openPerson(app, p) },
+      h('div', { class: 'row-main' },
+        h('div', { class: 'row-title' }, `${p.name || '名前未入力'}（${relLabel(p.relation)}）`),
+        h('div', { class: 'row-sub' }, [p.birth?.replaceAll('-', '/'),
+          p.relation !== 'child' ? (INCOME_BANDS.find(b => b.value === p.incomeBand)?.label || '収入なし') : null,
+          p.pensionPerYear ? `年金 年${man(p.pensionPerYear)}万円` : null].filter(Boolean).join(' ・ '))),
+      h('span', { class: 'row-chev', 'aria-hidden': 'true' }, '›'))),
+    h('div', { class: 'form-card' },
+      h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => openPerson(app, null) }, '＋ 家族を足す'),
+      field('毎月の生活費', living, '家賃・ローン・月払いの保険料も含めて'),
+      field('今の貯蓄', savings)));
+}
+
+function openPerson(app, existing) {
+  const lp = app.state.lifeplan;
+  const p = existing || { relation: 'child' };
+  const name = h('input', { type: 'text', value: p.name || '', autocomplete: 'off' });
+  const birth = h('input', { type: 'date', value: p.birth || '' });
+  const rel = h('select', { disabled: p.relation === 'self' },
+    RELATIONS.filter(([k]) => k !== 'self' || p.relation === 'self').map(([k, l]) => h('option', { value: k, selected: p.relation === k }, l)));
+  const income = bandSelect(INCOME_BANDS, p.incomeBand, '働いていない');
+  const retire = h('input', { type: 'number', inputmode: 'numeric', min: 40, max: 90, value: p.retireAge ?? DEFAULTS.retireAge });
+  const pension = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：180', value: p.pensionPerYear ? String(Math.round(p.pensionPerYear / 10_000)) : '' });
+  const pStart = h('input', { type: 'number', inputmode: 'numeric', min: 60, max: 75, value: p.pensionStartAge ?? DEFAULTS.pensionStartAge });
+  const adult = h('div', { class: 'form-card plan-adult' },
+    field('年収（税込み・ざっくり）', income),
+    field('退職する年齢', retire, `既定は${DEFAULTS.retireAge}歳。会社の65歳までの雇用確保措置にあわせた目安`),
+    field('年金の見込額（年額・万円）', pension, 'ねんきん定期便・ねんきんネットの見込額。わからなければ空欄（0円で計算します）'),
+    field('年金を受け取り始める年齢', pStart, '繰上げ・繰下げで変わります'));
+  const syncAdult = () => { adult.hidden = rel.value === 'child'; };
+  rel.addEventListener('change', syncAdult);
+  syncAdult();
+  const dlg = openSheet(existing ? `${relLabel(p.relation)}を直す` : '家族を足す', [
+    field('呼び名', name), field('続柄', rel), field('生年月日', birth, '子どもは入学の年を自動で表に置きます'), adult,
+    h('div', { class: 'sheet-actions' },
+      h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => {
+        if (!birth.value) { toast('生年月日を入れてください'); return; }
+        const num = (el, lo, hi) => { const n = Number(el.value); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
+        const penMan = pension.value.trim() === '' ? null : parseYen(pension.value);
+        if (pension.value.trim() !== '' && penMan == null) { toast('年金の見込額は万円の整数で入れてください'); return; }
+        const isChild = rel.value === 'child';
+        const next = {
+          id: p.id || newId('lp-'), name: name.value.trim(), birth: birth.value, relation: p.relation === 'self' ? 'self' : rel.value,
+          incomeBand: isChild ? null : income.value || null,
+          retireAge: isChild ? null : num(retire, 40, 90), pensionStartAge: isChild ? null : num(pStart, 60, 75),
+          pensionPerYear: isChild || penMan == null ? null : penMan * 10_000,
+        };
+        lp.people = existing ? lp.people.map(x => (x.id === p.id ? next : x)) : [...lp.people, next];
+        dlg.close(); app.commit();
+      } }, '保存'),
+      existing && p.relation !== 'self' ? armedButton('この人を消す', () => {
+        lp.people = lp.people.filter(x => x.id !== p.id);
+        lp.events = lp.events.map(e => (e.personId === p.id ? { ...e, personId: null } : e));
+        dlg.close(); app.commit();
+      }) : null),
+  ]);
+}
+
+// ───── 出来事（利用者が足す） ─────
+function eventsCard(app, plan) {
+  const lp = app.state.lifeplan;
+  const autoCount = plan.events.filter(e => e.auto).length;
+  return h('section', { class: 'list-card' },
+    h('div', { class: 'list-head' }, h('h2', null, '出来事と費用'), h('span', { class: 'list-head-sub' }, `自動で置いたもの${autoCount}件`)),
+    h('p', { class: 'list-note' }, '入学・退職・年金開始は生年月日から自動で表に置きます。車の買い替え・旅行・リフォームなどは、ここに足すと費用が支出に入ります（今の値段で入れると、物価上昇率で増やして計算します）。'),
+    [...lp.events].sort((a, b) => a.year - b.year).map(e => h('button', { type: 'button', class: 'row row-btn', onclick: () => openEvent(app, e) },
+      h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, `${e.year}年 ${e.label}`),
+        h('div', { class: 'row-sub' }, e.amount ? `${man(e.amount)}万円（今の値段）` : '費用なし')),
+      h('span', { class: 'row-chev', 'aria-hidden': 'true' }, '›'))),
+    h('div', { class: 'form-card' }, h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => openEvent(app, null) }, '＋ 出来事を足す')));
+}
+
+function openEvent(app, existing) {
+  const lp = app.state.lifeplan;
+  const thisYear = Number(app.today.slice(0, 4));
+  const year = h('input', { type: 'number', inputmode: 'numeric', min: thisYear, max: thisYear + 80, value: existing?.year ?? thisYear + 1 });
+  const label = h('input', { type: 'text', value: existing?.label || '', placeholder: '例：車の買い替え', autocomplete: 'off' });
+  const amount = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：250', value: existing?.amount ? String(Math.round(existing.amount / 10_000)) : '' });
+  const dlg = openSheet(existing ? '出来事を直す' : '出来事を足す', [
+    field('年', year), field('出来事', label), field('費用（万円・今の値段）', amount, '費用がなければ空欄'),
+    h('div', { class: 'sheet-actions' },
+      h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => {
+        const y = Number(year.value);
+        if (!Number.isInteger(y) || y < thisYear || y > thisYear + 80) { toast(`年は${thisYear}〜${thisYear + 80}で入れてください`); return; }
+        if (!label.value.trim()) { toast('出来事の名前を入れてください'); return; }
+        const m = amount.value.trim() === '' ? null : parseYen(amount.value);
+        if (amount.value.trim() !== '' && m == null) { toast('費用は万円の整数で入れてください'); return; }
+        const next = { id: existing?.id || newId('ev-'), year: y, label: label.value.trim(), amount: m == null ? null : m * 10_000, personId: existing?.personId ?? null };
+        lp.events = existing ? lp.events.map(e => (e.id === existing.id ? next : e)) : [...lp.events, next];
+        dlg.close(); app.commit();
+      } }, '保存'),
+      existing ? armedButton('この出来事を消す', () => { lp.events = lp.events.filter(e => e.id !== existing.id); dlg.close(); app.commit(); }) : null),
+  ]);
+}
+
+// ───── 書き出し・全削除 ─────
+function dataCard(app, plan) {
+  return h('section', { class: 'list-card' },
+    h('div', { class: 'list-head' }, h('h2', null, 'この表のデータ')),
+    h('p', { class: 'list-note' }, '入力はこの端末のブラウザの中だけにあります。表は CSV（Excel・Googleスプレッドシートで開ける形）で書き出せます。アプリ全体のバックアップは設定から。'),
+    h('div', { class: 'btn-pair' },
+      h('button', { type: 'button', class: 'btn-ghost', onclick: () => {
+        download('﻿' + planToCsv(plan), `lifeplan-${app.today}.csv`, 'text/csv');
+      } }, 'CSVで書き出す'),
+      armedButton('入力を全部消す', () => {
+        app.state.lifeplan = defaultLifeplan();
+        open = new Set(); scrollLeft = null;
+        app.commit(); toast('ライフプランの入力を消しました');
+      }, 'btn-ghost btn-danger-text')));
+}
+
+// ───── 前提と根拠 ─────
+function assumptionsCard() {
+  return h('section', { class: 'list-card plan-assume' },
+    h('div', { class: 'list-head' }, h('h2', null, '前提と根拠'), h('span', { class: 'list-head-sub' }, `${LIFEPLAN_META.asOf}時点`)),
+    h('dl', { class: 'assume-list' }, ASSUMPTIONS.map(a => [
+      h('dt', null, `${a.label} ${pct(a.rate)}`),
+      h('dd', null,
+        h('p', null, a.basis),
+        h('p', { class: 'muted' }, `使うところ：${a.appliesTo}`),
+        a.sources.map(s => h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', class: 'muted' }, s.label))),
+    ])),
+    h('div', { class: 'form-card' },
+      h('p', { class: 'muted' }, '計算のしかた：年齢は12月31日時点。今年を0年目として、今の値段の金額を毎年の率で増やします。退職する年からは手取り0円、年金は受け取り始める年から。今年は残りの月数ぶんだけ数え、今年すでに期限が過ぎた支払いは今の貯蓄に入っているものとします。金額の入っていない支払いは0円とみなさず、表に入れません。'),
+      h('p', { class: 'muted' }, '入学の年：', h('a', { href: SCHOOL_SOURCE.url, target: '_blank', rel: 'noopener noreferrer' }, SCHOOL_SOURCE.label), '。退職年齢の目安：', h('a', { href: RETIRE_SOURCE.url, target: '_blank', rel: 'noopener noreferrer' }, RETIRE_SOURCE.label), '。'),
+      h('p', { class: 'muted' }, '目安であり、将来の金額を約束するものではありません。投資助言・保険の募集は行いません。'),
+      h('button', { type: 'button', class: 'soon', onclick: () => toast('「前提を変える・複数パターン」は準備中です') },
+        h('span', null, '前提を変える・複数パターン（詳細シナリオ）'), h('span', { class: 'soon-badge' }, '準備中'))));
+}

@@ -12,6 +12,7 @@ import { canAddCustom, customLimit } from './plan.js';
 import { load, save, defaultProfile, toBackup, fromBackup, newId } from './state.js';
 import { daysBetween, todayIso } from './dates.js';
 import { h, toast, armedButton, openSheet, download, vest, bubble } from './dom.js';
+import { viewPlan as viewLifeplan } from './planview.js';
 
 let storage;
 try { storage = window.localStorage; } catch { storage = null; }
@@ -432,13 +433,13 @@ function viewPayments() {
   ];
 }
 
-// ───────────────── ライフプラン・読み物（入口だけ）─────────────────
+// ───────────────── ライフプラン（表は planview.js）・読み物（入口だけ）─────────────────
 
 function viewPlan() {
   return [
-    bubble('ここは、ためた記録をもとに先の見通しを立てる場所です。順番に用意しています。'),
+    ...viewLifeplan({ state, commit, ctx, today: TODAY, render }),
     h('section', { class: 'list-card soon-list' },
-      comingSoon('簡易ライフプラン表（無料・機械計算）'),
+      h('div', { class: 'list-head' }, h('h2', null, 'これから')),
       comingSoon('貯蓄モード（目標と年払いの月割り）'),
       comingSoon('詳細シナリオ（結婚・住宅・転職）'),
       comingSoon('収入と所得の見える化'),

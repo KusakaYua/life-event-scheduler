@@ -15,6 +15,13 @@ export function defaultProfile() {
   };
 }
 
+// 簡易ライフプラン表の入力。金額は帯（幅）で持ち、正確な額は聞かない。年金の見込額だけは円の整数（任意）
+//   people : [{ id, name, birth:'YYYY-MM-DD', relation:'self'|'spouse'|'child'|'other', incomeBand, retireAge, pensionPerYear, pensionStartAge }]
+//   events : [{ id, year, label, amount(円・今の値段), personId }]
+export function defaultLifeplan() {
+  return { people: [], livingBand: null, savingsBand: null, events: [] };
+}
+
 export function defaultState() {
   return {
     v: SCHEMA_VERSION,
@@ -24,6 +31,7 @@ export function defaultState() {
     checks: {},     // 払った（済んだ）チェック { [occurrenceKey]: 'YYYY-MM-DD' }
     furusato: [],   // { id, city, amount, item, date, onestop }
     payments: [],   // 支払いメモ { id, date, amount, note }
+    lifeplan: defaultLifeplan(), // 簡易ライフプラン表の入力（js/lifeplan.js の buildPlan の input）
     plan: 'free',
   };
 }
@@ -44,6 +52,7 @@ export function normalize(raw) {
     furusato: Array.isArray(raw.furusato) ? raw.furusato : [],
     payments: Array.isArray(raw.payments) ? raw.payments : [],
     plan: typeof raw.plan === 'string' ? raw.plan : 'free',
+    lifeplan: normalizeLifeplan(raw.lifeplan),
   };
 }
 
@@ -73,3 +82,21 @@ export function fromBackup(obj) {
 }
 
 export const newId = (prefix = '') => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function normalizeLifeplan(raw) {
+  const d = defaultLifeplan();
+  if (!isObj(raw)) return d;
+  const str = v => (typeof v === 'string' ? v : null);
+  const int = v => (Number.isInteger(v) ? v : null);
+  return {
+    people: (Array.isArray(raw.people) ? raw.people : []).filter(isObj).map(p => ({
+      id: str(p.id) || newId(), name: str(p.name) || '', birth: str(p.birth),
+      relation: ['self', 'spouse', 'child', 'other'].includes(p.relation) ? p.relation : 'other',
+      incomeBand: str(p.incomeBand), retireAge: int(p.retireAge), pensionPerYear: int(p.pensionPerYear), pensionStartAge: int(p.pensionStartAge),
+    })),
+    livingBand: str(raw.livingBand), savingsBand: str(raw.savingsBand),
+    events: (Array.isArray(raw.events) ? raw.events : []).filter(e => isObj(e) && Number.isInteger(e.year)).map(e => ({
+      id: str(e.id) || newId(), year: e.year, label: str(e.label) || '', amount: int(e.amount), personId: str(e.personId),
+    })),
+  };
+}
