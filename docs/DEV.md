@@ -26,7 +26,9 @@ npm test           # = node --test（Node 20以上。計算ロジックの検算
 | `app/js/state.js` | 保存データの形・バックアップ形式 | 形を変えるなら `SCHEMA_VERSION` を上げて移行を書く |
 | `app/js/main.js` / `dom.js` | 画面 | 自由に |
 | `app/css/style.css` | 見た目（DADS基準＋差し色） | 自由に。色は `:root` の変数で |
-| `app/sw.js` | オフライン用キャッシュ | ファイルを足したら `SHELL` に追加し `CACHE` の版を上げる |
+| `app/sw.js` | オフライン用キャッシュ | ファイルを足したら `SHELL` に追加し `CACHE` の版を上げる（漏れは `tests/deploy.test.js` が検知） |
+| `app/_headers` / `wrangler.toml` | Cloudflare Pages の設定（CSP・キャッシュ・出力先） | 外部の読み込みを足すときは CSP も直す。手順は `docs/DEPLOY.md` |
+| `app/icons/` | アイコン（SVG が元、PNG は `tools/make-icons.sh` で書き出し） | SVG を直したら PNG も書き出す |
 | `muse/` `claude/` | 試作2本（統合元。履歴として残す） | 触らない |
 
 ## 設計の決まりごと
@@ -74,5 +76,5 @@ npm test           # = node --test（Node 20以上。計算ロジックの検算
 - サーバー保存・アカウント（いまは端末内の localStorage）
 - 試作版のバックアップ JSON の取り込み（形式が違うので拒否する）
 - 試作の Claude 版にあった写真の添付
-- ストア提出用の PNG アイコン（いまは SVG の仮アイコン）
+- ストア提出用のアイコン一式（ホーム画面用の PNG 180・192・512 はある。図案はまだ仮）
 - フォント（Noto Sans JP）の配信。端末に入っていれば使い、なければ OS の標準フォントになる
