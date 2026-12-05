@@ -1,0 +1,5 @@
+# Cloudflare Pages の設定（wrangler で直接デプロイするとき用。Git 連携ならダッシュボードの設定が使われる）
+# 手順は docs/DEPLOY.md
+name = "okane-no-shitsuji"
+pages_build_output_dir = "app"
+compatibility_date = "2026-12-01"

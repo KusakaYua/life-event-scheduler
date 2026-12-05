@@ -7,7 +7,7 @@ export function h(tag, props, ...kids) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k === 'dataset') Object.assign(el.dataset, v);
-    else if (k === 'style') el.setAttribute('style', v);
+    else if (k === 'style') el.style.cssText = v; // CSSOM で入れる（CSP の style-src 'self' で止まらない）
     else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (['checked', 'value', 'disabled', 'selected'].includes(k)) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);

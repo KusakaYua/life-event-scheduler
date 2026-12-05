@@ -1,0 +1,18 @@
+# Cloudflare Pages のレスポンスヘッダー（app/ が公開ルート）。書式：https://developers.cloudflare.com/pages/configuration/headers/
+# 外部への通信は無い（データは端末内の localStorage だけ）ので、読み込み元を自分のオリジンに絞る。
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  X-Frame-Options: DENY
+
+# 更新がすぐ届くように、入口と Service Worker は毎回確認させる（本体はSWがネット優先で取り直す）
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
