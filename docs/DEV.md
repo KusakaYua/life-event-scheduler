@@ -22,6 +22,8 @@ npm test           # = node --test（Node 20以上。計算ロジックの検算
 | `app/js/schedule.js` | リスト生成・n年ごとの判定・期限・通知日の計算（数式） | 計算の仕様が変わるとき。必ずテストも直す |
 | `app/js/ics.js` | カレンダー書き出し（RRULE・VALARM・行折り返し） | 慎重に。取り込み先で検証してから |
 | `app/js/money.js` | 金額の入力（円の整数）・ふるさと納税の集計 | 慎重に |
+| `app/data/lifeplan.js` | 簡易ライフプラン表の前提（物価・賃金・手取り率など）・帯の代表値・カテゴリ・根拠と出典 | 前提を変えるとき。`asOf` と根拠も直し、`tests/lifeplan.test.js` の期待値も直す |
+| `app/js/lifeplan.js` | 簡易ライフプラン表の計算（数式。冒頭に計算の決まり） | 計算の仕様が変わるとき。必ずテストも直す |
 | `app/js/plan.js` | 無料／有料の上限（カスタム5件など） | 料金の線引きが決まったとき |
 | `app/js/state.js` | 保存データの形・バックアップ形式 | 形を変えるなら `SCHEMA_VERSION` を上げて移行を書く |
 | `app/js/main.js` / `dom.js` | 画面 | 自由に |
