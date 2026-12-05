@@ -1,12 +1,13 @@
-// ICS（iCalendar）書き出し。Claude版の検証済みロジック（毎年／2年ごとの RRULE、終日予定、DTSTAMP）を土台に、
-// ・通知（VALARM）を通知の型どおりに付ける
-// ・75オクテットでの行折り返し（RFC 5545 3.1。日本語の長い説明で取り込み失敗するのを防ぐ）
-// ・n年ごとの開始年を「今年以降で最初に該当する年」にする（過去の予定を作らない）
-// を足している。
+// ICS（iCalendar）書き出し。
+// アプリ本体と日付がずれないように、本体と同じ occurrencesForYears() の結果から作る。
+// そのうえで、日付が毎年変わらない予定だけは Claude版の検証済みロジックどおり RRULE（毎年／n年ごと）で1件にまとめる。
+// 毎年変わり得るもの（土日祝日で延びる期限・29〜31日の丸め・1回だけの予定・出来事からの日付）は、
+// 年ごとに1件ずつ書き出す（RRULE にすると、延長やうるう年がカレンダー側で再現されないため）。
 
-import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS } from '../data/templates.js';
-import { addDays, clampDay, pad2, parseIso, toIso } from './dates.js';
-import { firstYearOnOrAfter, matches } from './schedule.js';
+import { addDays, todayIso } from './dates.js';
+import { dueIso, occurrencesForYears, startIso } from './schedule.js';
+
+export const ICS_YEARS = 3; // 年ごとに書き出す予定の範囲（今年から3年分）。過ぎたら書き出し直す
 
 export function icsEscape(s) {
   return String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -35,62 +36,58 @@ export function alarmTrigger(daysBefore) {
   return `-P${daysBefore - 1}DT15H`;
 }
 
-const ymd = (y, m, d) => `${y}${pad2(m)}${pad2(d)}`;
-
-// 書き出す予定の一覧（繰り返しは RRULE で1件にまとめる）
-export function icsSeries(ctx, year) {
-  const series = [];
-  const push = (uid, title, desc, y, m, d, every, daysBefore) => {
-    const day = clampDay(y, m, d ?? 1);
-    series.push({ uid, title, desc, y, m, d: day, every, daysBefore });
-  };
-  for (const t of ctx.templates || TEMPLATES) {
-    if (!matches(t.when, ctx.profile)) continue;
-    const s = ctx.settings[t.id] || {};
-    if (s.hidden) continue;
-    const sch = t.schedule;
-    const daysBefore = t.notifyDaysBefore || NOTIFY_PRESETS[t.kind].daysBefore;
-    const desc = [s.todo ?? t.todo, Number.isInteger(s.amount) ? `金額の目安 ${s.amount.toLocaleString('ja-JP')}円` : null].filter(Boolean).join(' / ');
-    if (sch.type === 'fixed') {
-      sch.dates.forEach((dt, idx) =>
-        push(`${t.id}-${idx}`, dt.label ? `${t.title}（${dt.label}）` : t.title, desc, year, dt.m, dt.d, 1, daysBefore));
-    } else if (sch.type === 'user') {
-      if (s.month == null) continue; // 月が決まっていない項目は書き出さない
-      const every = s.every ?? sch.every ?? 1;
-      const y0 = firstYearOnOrAfter(every, s.baseYear ?? ctx.thisYear, year);
-      push(t.id, t.title, desc, y0, s.month, s.day ?? null, every, daysBefore);
-    } else if (sch.type === 'event') {
-      const ev = ctx.profile.eventDates?.[sch.event];
-      if (!ev || !parseIso(ev)) continue;
-      const p = parseIso(addDays(ev, sch.offsetDays));
-      push(`${t.id}-${ev}`, t.title, desc, p.y, p.m, p.d, null, daysBefore);
-    }
-  }
-  for (const c of ctx.customs || []) {
-    const daysBefore = (CUSTOM_PRESETS[c.preset] || CUSTOM_PRESETS.standard).daysBefore;
-    const freq = c.freq || 'yearly';
-    const every = freq === 'once' ? null : freq === 'biennial' ? 2 : 1;
-    const y0 = freq === 'once' ? c.year : firstYearOnOrAfter(every, c.year ?? year, year);
-    push(c.id, c.title, c.todo || '', y0, c.month, c.day ?? null, every, daysBefore);
-  }
-  return series;
+// RRULE にまとめてよいか：毎年同じ月日になることが保証できるものだけ
+export function isStableSeries(o) {
+  return o.every != null && o.dayKnown && !o.rollable && o.d <= 28;
 }
 
-export function buildIcs(ctx, year, now = new Date()) {
+const ymd = iso => iso.replaceAll('-', '');
+
+function summaryOf(o) {
+  return o.dayKnown ? o.title : `${o.title}（${o.m}月中）`;
+}
+function descOf(o) {
+  return [
+    o.todo,
+    o.rolled ? `本来の期限 ${o.nominal.m}/${o.nominal.d} が休日のため延長` : null,
+    Number.isInteger(o.amount) ? `金額の目安 ${o.amount.toLocaleString('ja-JP')}円` : null,
+  ].filter(Boolean).join(' / ');
+}
+
+// 書き出す予定の一覧。過去の予定（期限が今日より前）は入れない
+export function icsEvents(ctx, year, today) {
+  const occs = occurrencesForYears(year, ICS_YEARS, ctx).filter(o => o.m && dueIso(o) >= today);
+  const events = [];
+  const doneSeries = new Set();
+  for (const o of occs.sort((a, b) => (startIso(a) < startIso(b) ? -1 : 1))) {
+    if (isStableSeries(o)) {
+      if (doneSeries.has(o.seriesId)) continue; // 最初の1件に RRULE を付けて、残りは書かない
+      doneSeries.add(o.seriesId);
+      events.push({ uid: o.seriesId.replace('#', '-'), o, rrule: `FREQ=YEARLY${o.every > 1 ? `;INTERVAL=${o.every}` : ''}` });
+    } else {
+      events.push({ uid: `${o.seriesId.replace('#', '-')}-${o.y}`, o, rrule: null });
+    }
+  }
+  return events;
+}
+
+export function buildIcs(ctx, year, now = new Date(), today = todayIso(now)) {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//okane-no-shitsuji//JA', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:お金の執事'];
-  for (const s of icsSeries(ctx, year)) {
-    const next = parseIso(addDays(toIso(s.y, s.m, s.d), 1));
+  for (const { uid, o, rrule } of icsEvents(ctx, year, today)) {
+    // 日が未定の項目は、アプリの通知と同じ基準（月初）の終日予定にする
+    const start = startIso(o);
     L.push('BEGIN:VEVENT',
-      `UID:${s.uid}@okane-no-shitsuji`,
+      `UID:${uid}@okane-no-shitsuji`,
       `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${ymd(s.y, s.m, s.d)}`,
-      `DTEND;VALUE=DATE:${ymd(next.y, next.m, next.d)}`);
-    if (s.every) L.push(`RRULE:FREQ=YEARLY${s.every > 1 ? `;INTERVAL=${s.every}` : ''}`);
-    L.push(`SUMMARY:${icsEscape(s.title)}`);
-    if (s.desc) L.push(`DESCRIPTION:${icsEscape(s.desc)}`);
-    for (const n of s.daysBefore) {
-      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(s.title)}`, `TRIGGER:${alarmTrigger(n)}`, 'END:VALARM');
+      `DTSTART;VALUE=DATE:${ymd(start)}`,
+      `DTEND;VALUE=DATE:${ymd(addDays(start, 1))}`);
+    if (rrule) L.push(`RRULE:${rrule}`);
+    L.push(`SUMMARY:${icsEscape(summaryOf(o))}`);
+    const desc = descOf(o);
+    if (desc) L.push(`DESCRIPTION:${icsEscape(desc)}`);
+    for (const n of o.notifyDaysBefore) {
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(o.title)}`, `TRIGGER:${alarmTrigger(n)}`, 'END:VALARM');
     }
     L.push('END:VEVENT');
   }

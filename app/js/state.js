@@ -9,7 +9,7 @@ export function defaultProfile() {
   return {
     done: false,
     startedAt: null, // 最初に診断した日。これより前の期限は「期限超過」に数えない
-    car: false, housing: null, work: null, furusato: false, insurance: false,
+    car: false, license: false, housing: null, work: null, furusato: false, insurance: false,
     income: null, jobchange: false, move: false,
     eventDates: { jobchange: null, move: null },
   };

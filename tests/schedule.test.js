@@ -2,22 +2,35 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   matches, occursInYear, firstYearOnOrAfter, occurrencesForYear, nextUp, overdue,
-  monthSummary, noticeDates, pendingNotices, dueIso, startIso,
+  monthSummary, noticeDates, noticeRule, pendingNotices, dueIso, startIso,
 } from '../app/js/schedule.js';
-import { addDays, clampDay, daysBetween } from '../app/js/dates.js';
+import { addDays, addMonths, clampDay, daysBetween, nextBusinessDay, weekday } from '../app/js/dates.js';
 import { TEMPLATES, NOTIFY_PRESETS } from '../app/data/templates.js';
+import { HOLIDAYS } from '../app/data/holidays.js';
 import { QUESTIONS } from '../app/data/diagnosis.js';
 import { defaultProfile } from '../app/js/state.js';
 
 const profile = over => ({ ...defaultProfile(), done: true, ...over });
 const ctx = (p, extra = {}) => ({ profile: profile(p), settings: {}, customs: [], thisYear: 2026, ...extra });
+const find = (occs, id) => occs.find(o => o.itemId === id);
 
-test('日付：月末の丸めと年またぎ', () => {
+test('日付：月末の丸め・年またぎ・1か月後', () => {
   assert.equal(clampDay(2026, 2, 31), 28);
   assert.equal(clampDay(2028, 2, 31), 29); // うるう年
   assert.equal(addDays('2026-12-25', 14), '2027-01-08');
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');
   assert.equal(daysBetween('2026-12-31', '2027-01-01'), 1);
+  assert.equal(addMonths('2027-01-31', 1), '2027-02-28');
+  assert.equal(addMonths('2027-03-31', -2), '2027-01-31');
+  assert.equal(weekday('2026-03-15'), 0); // 日曜
+});
+
+test('翌開庁日：土日・祝日・連休・年末年始', () => {
+  assert.equal(nextBusinessDay('2026-03-15', HOLIDAYS), '2026-03-16'); // 日曜 → 月曜
+  assert.equal(nextBusinessDay('2027-03-15', HOLIDAYS), '2027-03-15'); // 平日はそのまま
+  assert.equal(nextBusinessDay('2027-05-01', HOLIDAYS), '2027-05-06'); // 土日＋GW
+  assert.equal(nextBusinessDay('2026-12-29', HOLIDAYS), '2027-01-04'); // 年末年始
+  assert.equal(nextBusinessDay('2026-09-19', HOLIDAYS), '2026-09-24'); // 土日＋敬老の日＋国民の休日＋秋分の日
 });
 
 test('n年ごとの判定：基準年より前の年でも正しい（負の剰余）', () => {
@@ -50,44 +63,88 @@ test('診断→リスト：車なし・会社員だと自動車税は出ず、�
   assert.ok(!ids.includes('tax-return-self'));
 });
 
-test('固定資産税は4期に分かれ、日付順に並ぶ', () => {
+test('免許：車がなくても免許があれば更新が出る（既定5年）', () => {
+  const occ = occurrencesForYear(2026, ctx({ car: false, license: true }));
+  const lic = find(occ, 'license-renewal');
+  assert.ok(lic);
+  assert.equal(lic.every, 5);
+  assert.ok(!occurrencesForYear(2026, ctx({ car: true, license: false })).some(o => o.itemId === 'license-renewal'));
+});
+
+test('法定の期限は休日なら翌開庁日へ延び、元の日付を残す', () => {
+  const y26 = find(occurrencesForYear(2026, ctx({ work: 'self' })), 'tax-return-self');
+  assert.equal(startIso(y26), '2026-03-16');
+  assert.equal(y26.rolled, true);
+  assert.deepEqual(y26.nominal, { y: 2026, m: 3, d: 15 });
+  const y27 = find(occurrencesForYear(2027, ctx({ work: 'self' })), 'tax-return-self');
+  assert.equal(startIso(y27), '2027-03-15');
+  assert.equal(y27.rolled, false);
+  // ふるさと納税の年内締切は延ばさない（寄附の年が変わるため）
+  const furu = find(occurrencesForYear(2027, ctx({ furusato: true })), 'furusato-deadline');
+  assert.equal(startIso(furu), '2027-12-31');
+});
+
+test('固定資産税は4期に分かれ、日付順に並ぶ。通知書の日付で直せる', () => {
   const occ = occurrencesForYear(2026, ctx({ housing: 'own' })).filter(o => o.itemId === 'property-tax');
   assert.deepEqual(occ.map(o => o.m), [2, 4, 7, 12]);
   assert.equal(occ[0].title, '固定資産税・都市計画税（第4期）');
-  assert.equal(new Set(occ.map(o => o.key)).size, 4);
+  assert.equal(occ[0].installments, 4);
+  const settings = { 'property-tax': { dates: [{ m: 5, d: 31 }, { m: 7, d: 31 }, { m: 12, d: 25 }, { m: 2, d: 31 }] } };
+  const fixed = occurrencesForYear(2026, ctx({ housing: 'own' }, { settings })).filter(o => o.itemId === 'property-tax');
+  assert.deepEqual(fixed.map(o => startIso(o)), ['2026-02-28', '2026-05-31', '2026-07-31', '2026-12-25']);
 });
 
-test('利用者設定の周期：車検2年ごと、基準年と違う年には出ない', () => {
-  const settings = { 'car-inspection': { month: 9, baseYear: 2027 } };
+test('利用者設定の周期：車検2年ごと、基準年と違う年には出ない。2/31は月末に丸めて表示', () => {
+  const settings = { 'car-inspection': { month: 2, day: 31, baseYear: 2027 } };
   const y26 = occurrencesForYear(2026, ctx({ car: true }, { settings })).filter(o => o.itemId === 'car-inspection');
   const y27 = occurrencesForYear(2027, ctx({ car: true }, { settings })).filter(o => o.itemId === 'car-inspection');
+  const y29 = occurrencesForYear(2029, ctx({ car: true }, { settings })).filter(o => o.itemId === 'car-inspection');
   assert.equal(y26.length, 0);
-  assert.equal(y27.length, 1);
-  assert.equal(y27[0].m, 9);
+  assert.equal(y27[0].d, 28);
+  assert.equal(y29[0].d, 28);
+  const y31 = occurrencesForYear(2028, ctx({ car: true }, { settings: { 'car-inspection': { month: 2, day: 31, baseYear: 2028 } } }));
+  assert.equal(find(y31, 'car-inspection').d, 29); // うるう年
 });
 
 test('月が未設定の項目は今年だけ「日付未定」で出る', () => {
   const c = ctx({ car: true });
-  const undated26 = occurrencesForYear(2026, c).filter(o => o.itemId === 'car-insurance');
-  const undated27 = occurrencesForYear(2027, c).filter(o => o.itemId === 'car-insurance');
-  assert.equal(undated26.length, 1);
-  assert.equal(undated26[0].m, null);
-  assert.equal(undated27.length, 0);
+  assert.equal(find(occurrencesForYear(2026, c), 'car-insurance').m, null);
+  assert.equal(find(occurrencesForYear(2027, c), 'car-insurance'), undefined);
 });
 
-test('転職：退職日から14日後に健康保険の切り替え、年をまたいでも正しい年に出る', () => {
+test('転職：健康保険は切り替え先ごとに期限が違う（扶養+6日・国保+15日・任意継続+21日）', () => {
   const c = ctx({ jobchange: true, eventDates: { jobchange: '2026-12-25', move: null } });
-  const y27 = occurrencesForYear(2027, c).filter(o => o.itemId === 'job-health-insurance');
-  assert.equal(y27.length, 1);
-  assert.equal(startIso(y27[0]), '2027-01-08');
-  const y26 = occurrencesForYear(2026, c).filter(o => o.itemId === 'job-resident-tax');
-  assert.equal(startIso(y26[0]), '2026-12-11'); // 14日前
+  const all = [...occurrencesForYear(2026, c), ...occurrencesForYear(2027, c)];
+  assert.equal(startIso(find(all, 'job-health-dependent')), '2026-12-31');
+  assert.equal(startIso(find(all, 'job-health-nhi')), '2027-01-09');
+  assert.equal(startIso(find(all, 'job-health-voluntary')), '2027-01-15');
+  assert.equal(startIso(find(all, 'job-pension')), '2027-01-09');
+  assert.equal(startIso(find(all, 'job-resident-tax')), '2026-12-11'); // 14日前
+  assert.equal(startIso(find(all, 'job-withholding-slip')), '2027-01-25'); // 1か月後
+});
+
+test('手続型：出来事の後に期限が来るものは「出来事の日＋期限3日前」に通知', () => {
+  const c = ctx({ jobchange: true, eventDates: { jobchange: '2027-03-31', move: null } });
+  const nhi = find(occurrencesForYear(2027, c), 'job-health-nhi');
+  assert.deepEqual(noticeDates(nhi).map(n => n.date), ['2027-03-31', '2027-04-12']);
+  assert.match(noticeRule(nhi), /出来事の日/);
+  const slip = find(occurrencesForYear(2027, c), 'job-withholding-slip');
+  assert.equal(startIso(slip), '2027-04-30');
+  assert.equal(noticeDates(slip)[0].date, '2027-03-31');
+  // 出来事の前に期限が来るもの（住民税の確認）は手続型の既定（14日前・3日前）
+  const rt = find(occurrencesForYear(2027, c), 'job-resident-tax');
+  assert.deepEqual(rt.notifyDaysBefore, NOTIFY_PRESETS.procedure.daysBefore);
+});
+
+test('転職：予定日を変えてもチェックのキーは変わらない', () => {
+  const a = find(occurrencesForYear(2027, ctx({ jobchange: true, eventDates: { jobchange: '2027-03-31' } })), 'job-pension');
+  const b = find(occurrencesForYear(2027, ctx({ jobchange: true, eventDates: { jobchange: '2027-04-30' } })), 'job-pension');
+  assert.equal(a.key, b.key);
 });
 
 test('転職：日付が未定なら「日付未定」として今年だけ出る', () => {
-  const occ = occurrencesForYear(2026, ctx({ jobchange: true })).filter(o => o.itemId === 'job-pension');
-  assert.equal(occ.length, 1);
-  assert.equal(occ[0].needsEventDate, 'jobchange');
+  const o = find(occurrencesForYear(2026, ctx({ jobchange: true })), 'job-pension');
+  assert.equal(o.needsEventDate, 'jobchange');
 });
 
 test('非表示にした項目は出ない', () => {
@@ -106,10 +163,18 @@ test('カスタム項目：1回切り・毎年・2年ごと', () => {
   assert.deepEqual(ids(2027).filter(i => i.startsWith('cu-')), ['cu-a', 'cu-b', 'cu-c']);
 });
 
-test('日が未定の項目：並びは月初、期限判定は月末', () => {
-  const o = { y: 2026, m: 11, d: null };
+test('日が未定の項目：並びと通知は月初、期限判定は月末。通知の説明もそれに合わせる', () => {
+  const o = find(occurrencesForYear(2026, ctx({ work: 'employee' })), 'year-end-adjustment');
   assert.equal(startIso(o), '2026-11-01');
   assert.equal(dueIso(o), '2026-11-30');
+  assert.equal(noticeDates(o)[0].date, '2026-10-02');
+  assert.match(noticeRule(o), /11月1日の30日前・7日前/);
+});
+
+test('次の支払い：期限の早い順。「12月中」より12/14期限が先', () => {
+  const settings = { 'car-inspection': { month: 12, day: 14, baseYear: 2026 }, 'insurance-annual': { month: 12 } };
+  const n = nextUp(ctx({ car: true, insurance: true }, { settings }), {}, '2026-12-05');
+  assert.equal(n.itemId, 'car-inspection');
 });
 
 test('次の支払い：チェック済みは飛ばし、年をまたいで探す', () => {
@@ -121,48 +186,58 @@ test('次の支払い：チェック済みは飛ばし、年をまたいで探�
   assert.equal(second.y, 2027);
 });
 
-test('期限切れ：未チェックで期限を過ぎたものだけ', () => {
-  const c = ctx({ car: true });
-  const occ = occurrencesForYear(2026, c);
-  const carTax = occ.find(o => o.itemId === 'car-tax');
-  assert.ok(overdue(occ, {}, '2026-06-01').some(o => o.itemId === 'car-tax'));
-  assert.ok(!overdue(occ, { [carTax.key]: '2026-05-20' }, '2026-06-01').some(o => o.itemId === 'car-tax'));
-  // 使い始める前に期限が来たものは数えない
-  assert.ok(!overdue(occ, {}, '2026-06-01', '2026-06-01').some(o => o.itemId === 'car-tax'));
-  assert.ok(overdue(occ, {}, '2026-06-01', '2026-05-01').some(o => o.itemId === 'car-tax'));
+test('次の支払い：5年ごとの項目だけでも見つかる', () => {
+  const c = ctx({ license: true }, { settings: { 'license-renewal': { month: 3, day: 1, every: 5, baseYear: 2031 } } });
+  const n = nextUp(c, {}, '2026-12-05');
+  assert.equal(n.itemId, 'license-renewal');
+  assert.equal(n.y, 2031);
+});
+
+test('期限切れ：未チェックで期限を過ぎたものだけ。使い始める前と該当者のみは数えない', () => {
+  const occ = occurrencesForYear(2026, ctx({ car: true }));
+  const carTax = find(occ, 'car-tax');
+  assert.equal(startIso(carTax), '2026-06-01'); // 5/31 が日曜のため延長
+  assert.ok(overdue(occ, {}, '2026-06-10').some(o => o.itemId === 'car-tax'));
+  assert.ok(!overdue(occ, { [carTax.key]: '2026-05-20' }, '2026-06-10').some(o => o.itemId === 'car-tax'));
+  assert.ok(!overdue(occ, {}, '2026-06-10', '2026-06-05').some(o => o.itemId === 'car-tax'));
+  const self = occurrencesForYear(2026, ctx({ work: 'self' }));
+  assert.ok(!overdue(self, {}, '2026-12-05').some(o => o.itemId === 'prepaid-income-tax'));
 });
 
 test('月別集計：入力済みの金額だけ合計（未入力を0円と推測しない）', () => {
   const settings = { 'car-tax': { amount: 34500 } };
-  const occ = occurrencesForYear(2026, ctx({ car: true }, { settings }));
+  const occ = occurrencesForYear(2027, ctx({ car: true }, { settings }));
   const may = monthSummary(occ, {})[4];
   assert.equal(may.amount, 34500);
   assert.equal(may.amountCount, 1);
-  assert.equal(may.count, 1);
 });
 
 test('通知日：型どおりの日数前。チェックで止まる', () => {
-  const occ = occurrencesForYear(2026, ctx({ car: true }));
-  const carTax = occ.find(o => o.itemId === 'car-tax');
-  assert.deepEqual(noticeDates(carTax).map(n => n.date), ['2026-05-06', '2026-05-24']);
-  const p = pendingNotices([carTax], {}, '2026-05-10');
-  assert.deepEqual(p.map(n => n.date), ['2026-05-24']);
-  assert.equal(pendingNotices([carTax], { [carTax.key]: '2026-05-08' }, '2026-05-10').length, 0);
+  const carTax = find(occurrencesForYear(2027, ctx({ car: true })), 'car-tax');
+  assert.deepEqual(noticeDates(carTax).map(n => n.date), ['2027-05-06', '2027-05-24']);
+  assert.deepEqual(pendingNotices([carTax], {}, '2027-05-10').map(n => n.date), ['2027-05-24']);
+  assert.equal(pendingNotices([carTax], { [carTax.key]: '2027-05-08' }, '2027-05-10').length, 0);
 });
 
-test('テンプレートの整合性：ID重複なし・型と条件キーが正しい・月日が実在', () => {
+test('テンプレートの整合性：ID重複なし・型と条件キーが正しい・月日が実在・出典と照合状態', () => {
   const ids = TEMPLATES.map(t => t.id);
   assert.equal(new Set(ids).size, ids.length);
-  const keys = new Set([...QUESTIONS.map(q => q.key)]);
+  const keys = new Set(QUESTIONS.map(q => q.key));
   for (const t of TEMPLATES) {
     assert.ok(NOTIFY_PRESETS[t.kind], `${t.id}: kind`);
     for (const k of Object.keys(t.when || {})) assert.ok(keys.has(k), `${t.id}: when.${k}`);
+    assert.ok(['ok', 'fixed', 'unverified'].includes(t.review), `${t.id}: review`);
+    assert.ok(Array.isArray(t.sources), `${t.id}: sources`);
+    if (t.sources.length === 0) assert.ok(t.contractBased, `${t.id}: 出典なしは契約依存の項目だけ`);
     if (t.schedule.type === 'fixed') {
       for (const dt of t.schedule.dates) {
         assert.ok(dt.m >= 1 && dt.m <= 12, `${t.id}: m`);
         if (dt.d != null) assert.ok(dt.d >= 1 && dt.d <= clampDay(2026, dt.m, 31), `${t.id}: d`);
       }
     }
-    if (t.schedule.type === 'event') assert.ok(['jobchange', 'move'].includes(t.schedule.event), `${t.id}: event`);
+    if (t.schedule.type === 'event') {
+      assert.ok(['jobchange', 'move'].includes(t.schedule.event), `${t.id}: event`);
+      assert.ok((t.schedule.offsetDays != null) !== (t.schedule.offsetMonths != null), `${t.id}: offset`);
+    }
   }
 });

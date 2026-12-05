@@ -25,6 +25,33 @@ export function addDays(iso, n) {
   return toIso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
 }
 
+// n か月後（前）の同じ日。移った先の月に同じ日がなければ月末にする（1/31 の1か月後 → 2/28）
+export function addMonths(iso, n) {
+  const p = parseIso(iso);
+  const t = new Date(Date.UTC(p.y, p.m - 1 + n, 1));
+  const y = t.getUTCFullYear(), m = t.getUTCMonth() + 1;
+  return toIso(y, m, clampDay(y, m, p.d));
+}
+
+export const weekday = iso => {
+  const p = parseIso(iso);
+  return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+};
+
+// 土日・祝日・年末年始（12/29〜1/3）に当たる期限を、次の開庁日まで繰り延べる。
+// 国税（国税通則法10条2項）・地方税（地方税法20条の5第2項）とも、期限がこれらの日に当たれば翌日に延びるため。
+// 祝日データの範囲外の年は、土日と年末年始だけで判定する（祝日分は延びない＝早い側に倒れる）
+export function nextBusinessDay(iso, holidays = new Set()) {
+  let d = iso;
+  for (let i = 0; i < 20; i++) {
+    const md = d.slice(5);
+    const closed = weekday(d) === 0 || weekday(d) === 6 || holidays.has(d) || md >= '12-29' || md <= '01-03';
+    if (!closed) return d;
+    d = addDays(d, 1);
+  }
+  return d;
+}
+
 // b - a の日数（b が後なら正）
 export function daysBetween(a, b) {
   const pa = parseIso(a), pb = parseIso(b);

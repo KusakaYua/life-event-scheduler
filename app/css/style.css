@@ -200,7 +200,8 @@ textarea { resize: vertical; }
 .sheet-actions { display: grid; gap: var(--sp-2); }
 .detail-meta { font-size: var(--fs-sub); color: var(--c-muted); }
 .detail-box { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-left: 4px solid var(--c-gold); background: #fafafa; border-radius: 0 var(--radius) var(--radius) 0; font-size: var(--fs-title); }
-.source { font-size: var(--fs-sub); color: var(--c-muted); }
+.source { font-size: var(--fs-sub); color: var(--c-muted); display: grid; gap: var(--sp-1); }
+.source ul { margin: 0; padding-left: var(--sp-3); display: grid; gap: var(--sp-1); }
 
 /* ── お知らせ ── */
 #toast { position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + var(--sp-3)); transform: translateX(-50%); z-index: 20; background: var(--c-text); color: #fff; padding: var(--sp-2) var(--sp-3); border-radius: 999px; font-size: var(--fs-title); max-width: calc(100% - var(--sp-5)); }

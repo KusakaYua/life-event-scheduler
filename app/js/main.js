@@ -4,7 +4,7 @@
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, TEMPLATE_META } from '../data/templates.js';
 import { QUESTIONS } from '../data/diagnosis.js';
 import {
-  occurrencesForYear, activeTemplates, nextUp, overdue, isOverdue, monthSummary, noticeDates, dueIso, EVERY_OPTIONS,
+  occurrencesForYear, activeTemplates, nextUp, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
 } from './schedule.js';
 import { buildIcs } from './ics.js';
 import { parseYen, formatYen, furusatoSummary, furusatoForYear, ONESTOP_MAX_CITIES } from './money.js';
@@ -49,7 +49,10 @@ function dateText(o, showYear = false) {
 function row(o, { showYear = false } = {}) {
   const checked = !!state.checks[o.key];
   const late = isOverdue(o, state.checks, TODAY, state.profile.startedAt);
-  const sub = [dateText(o, showYear), o.tag, o.applicableOnly ? '該当者のみ' : null, late ? '期限超過' : null].filter(Boolean).join(' ・ ');
+  const sub = [
+    dateText(o, showYear), o.rolled ? '休日のため延長' : null, o.tag,
+    o.applicableOnly ? '該当者のみ' : null, o.contractBased ? '契約による' : null, late ? '期限超過' : null,
+  ].filter(Boolean).join(' ・ ');
   const box = o.m
     ? h('input', { type: 'checkbox', class: 'check', checked, 'aria-label': `${o.title}を済みにする`,
         onchange: e => { toggleCheck(o, e.target.checked); } })
@@ -159,14 +162,28 @@ function openDetail(o) {
   const s = state.settings[t.id] || {};
   const sch = t.schedule;
 
-  const todo = h('textarea', { rows: 2 }, s.todo ?? t.todo);
+  const todo = h('textarea', { rows: 3 }, s.todo ?? t.todo);
   const amount = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：34500', value: s.amount != null ? String(s.amount) : '' });
-  const parts = [h('p', { class: 'detail-meta' }, [o.tag, o.applicableOnly ? '該当者のみ' : null, dateText(o, true)].filter(Boolean).join(' ・ '))];
+  const parts = [h('p', { class: 'detail-meta' },
+    [o.tag, o.applicableOnly ? '該当者のみ' : null, o.contractBased ? '周期・時期は契約による' : null, dateText(o, true)].filter(Boolean).join(' ・ '))];
+  if (o.rolled) parts.push(h('p', { class: 'detail-meta' }, `本来の期限 ${o.nominal.m}/${o.nominal.d} が土日祝日・年末年始のため、翌開庁日に延びています`));
 
   if (t.tip) parts.push(bubble('お得メモ：', t.tip));
   parts.push(field('やること', todo));
 
   let month, day, every, base, evDate;
+  // 自治体・勤務先で違う日付（固定資産税の納期など）は、通知書を見て利用者が直せる
+  const fixedInputs = [];
+  if (sch.type === 'fixed' && t.editable) {
+    sch.dates.forEach((dt, idx) => {
+      const cur = { ...dt, ...(s.dates?.[idx] || {}) };
+      const m = monthSelect(cur.m);
+      const d = h('input', { type: 'number', min: 1, max: 31, inputmode: 'numeric', placeholder: '未定', value: cur.d ?? '' });
+      fixedInputs.push({ m, d });
+      parts.push(h('div', { class: 'field-row' }, field(dt.label ? `${dt.label}の月` : '月', m), field('日', d)));
+    });
+    parts.push(h('p', { class: 'muted' }, '通知書や勤務先の案内で日付がわかったら直してください。'));
+  }
   if (sch.type === 'user') {
     month = monthSelect(s.month ?? null, { allowEmpty: true });
     day = h('input', { type: 'number', min: 1, max: 31, inputmode: 'numeric', placeholder: '未定', value: s.day ?? '' });
@@ -182,19 +199,26 @@ function openDetail(o) {
     evDate = h('input', { type: 'date', value: state.profile.eventDates?.[sch.event] || '' });
     parts.push(field(EVENT_LABEL[sch.event], evDate, '同じ予定の項目すべてに反映されます'));
   }
-  parts.push(field('金額（円）', amount, '入れると月別のグラフに入ります'));
+  // 分割で払うもの（固定資産税4期など）に年額を入れると、グラフと年間合計が回数倍になるため「1回分」と明示する
+  const perInstallment = sch.type === 'fixed' && sch.dates.length > 1;
+  parts.push(field(perInstallment ? '金額（1回分・円）' : '金額（円）', amount,
+    perInstallment ? `年額ではなく、この回（${o.label}）の金額を入れてください。各期に同じ額が入ります` : '入れると月別のグラフに入ります'));
 
-  const days = o.notifyDaysBefore.map(n => (n === 0 ? '当日' : `${n}日前`)).join('・');
   const notices = o.m ? noticeDates(o).map(n => n.date.replaceAll('-', '/')).join('、') : '日付が決まると計算します';
   parts.push(h('div', { class: 'detail-box' },
-    h('p', null, `通知：期限の${days}（${NOTIFY_PRESETS[t.kind].label}型）`),
+    h('p', null, `通知：${noticeRule(o)}（${NOTIFY_PRESETS[t.kind].label}型）`),
     h('p', { class: 'muted' }, `この回の通知日：${notices}`),
     h('p', { class: 'muted' }, '済みにすると通知は止まります。アプリからのプッシュ通知は準備中のため、いまは「カレンダーに書き出す」で受け取れます。')));
 
-  if (t.source) {
-    parts.push(h('p', { class: 'source' }, '出典：',
-      t.source.url ? h('a', { href: t.source.url, target: '_blank', rel: 'noopener' }, t.source.label) : t.source.label,
-      `（${TEMPLATE_META.asOf}時点の下書き。制度は変わることがあります）`));
+  if (t.sources?.length) {
+    parts.push(h('div', { class: 'source' },
+      h('p', null, '出典'),
+      h('ul', null, t.sources.map(x => h('li', null, x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.label) : x.label))),
+      h('p', null, t.review === 'unverified'
+        ? `${TEMPLATE_META.asOf}時点。一部の内容が一次情報で未確認です。`
+        : `${TEMPLATE_META.asOf}時点で一次情報と照合済み。制度は変わることがあります。`)));
+  } else if (t.review === 'unverified') {
+    parts.push(h('p', { class: 'source' }, '契約によって違うため、手元の契約書・保険証券で確認してください。'));
   }
 
   const dlg = openSheet(o.title, [
@@ -205,6 +229,12 @@ function openDetail(o) {
         if (amount.value.trim() !== '' && yen == null) { toast('金額は円の整数で入れてください'); return; }
         const next = { ...s, amount: yen };
         next.todo = todo.value.trim() && todo.value.trim() !== t.todo ? todo.value.trim() : undefined;
+        if (fixedInputs.length) {
+          next.dates = fixedInputs.map(({ m, d }) => {
+            const dd = Number(d.value);
+            return { m: Number(m.value), d: dd >= 1 && dd <= 31 ? dd : null };
+          });
+        }
         if (sch.type === 'user') {
           next.month = month.value ? Number(month.value) : undefined;
           const d = Number(day.value);
@@ -317,14 +347,15 @@ function viewYearTable() {
 
 function viewFurusato() {
   const y = ui.furuYear;
-  const sum = furusatoSummary(state.furusato, y);
+  const sum = furusatoSummary(state.furusato, y, state.profile);
   const list = furusatoForYear(state.furusato, y).sort((a, b) => (a.date < b.date ? 1 : -1));
   const out = [h('div', { class: 'list-toolbar' }, yearNav(y, v => { ui.furuYear = v; render(); }))];
   out.push(h('section', { class: 'card card-next' },
     h('span', { class: 'eyebrow' }, `${y}年の寄附合計`),
     h('p', { class: 'big-num' }, formatYen(sum.total)),
     h('p', { class: 'muted' }, `${sum.count}件 ・ ${sum.cities}自治体${sum.oneStopPending ? ` ・ ワンストップ未申請 ${sum.oneStopPending}件` : ''}`),
-    sum.cities > ONESTOP_MAX_CITIES ? h('p', { class: 'notice-late' }, '寄附先が6自治体以上の年はワンストップ特例が使えません（確定申告が必要）') : null));
+    sum.cities > ONESTOP_MAX_CITIES ? h('p', { class: 'notice-late' }, '寄附先が6自治体以上の年はワンストップ特例が使えません（確定申告で寄附金控除を受ける）') : null,
+    state.profile.work === 'self' ? h('p', { class: 'muted' }, '個人事業の人は確定申告をするため、ワンストップ特例は使えません。確定申告で寄附金控除を受けます。') : null));
   out.push(h('section', { class: 'list-card' },
     list.length ? list.map(r => h('div', { class: 'row row-static' },
       h('label', { class: 'check-wrap', title: 'ワンストップ特例 申請済み' },
@@ -511,6 +542,7 @@ function viewDiagnosis() {
     }
     if (evWrap) evWrap.hidden = ans[q.key] !== true;
     return h('fieldset', { class: 'q' }, h('legend', null, q.label, q.optional ? h('span', { class: 'muted' }, '（スキップ可）') : null),
+      q.note ? h('p', { class: 'muted' }, q.note) : null,
       h('div', { class: 'choices' }, buttons), evWrap);
   });
 
