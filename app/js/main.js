@@ -4,7 +4,7 @@
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, TEMPLATE_META } from '../data/templates.js';
 import { QUESTIONS } from '../data/diagnosis.js';
 import {
-  occurrencesForYear, activeTemplates, nextUp, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
+  occurrencesForYear, activeTemplates, needsHolidayWarning, holidayDataCovers, nextUp, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
 } from './schedule.js';
 import { buildIcs } from './ics.js';
 import { parseYen, formatYen, furusatoSummary, furusatoForYear, ONESTOP_MAX_CITIES } from './money.js';
@@ -91,6 +91,12 @@ function monthSelect(value, { allowEmpty = false } = {}) {
     Array.from({ length: 12 }, (_, i) => h('option', { value: i + 1, selected: value === i + 1 }, `${i + 1}月`)));
 }
 
+// 祝日データが無い年を表示しているときの注意（データの更新漏れに気づけるように）
+const HOLIDAY_WARNING = 'この年の祝日データがまだ入っていません。期限が祝日に当たる場合の延長は反映されていないので、公式の案内で日付を確認してください';
+function holidayWarning(occs, year) {
+  return needsHolidayWarning(occs, year) ? h('p', { class: 'notice-late notice-holiday' }, HOLIDAY_WARNING) : null;
+}
+
 // ───────────────── ホーム ─────────────────
 
 function viewHome() {
@@ -115,6 +121,8 @@ function viewHome() {
     const late = overdue(occs, state.checks, TODAY, state.profile.startedAt);
     if (late.length) out.push(h('p', { class: 'notice-late' }, `期限を過ぎて未チェックの項目が${late.length}件あります`));
   }
+  const hw = holidayWarning(occs, ui.year);
+  if (hw) out.push(hw);
 
   // 月別支払いの棒グラフ＋月選択（棒そのものが月の選択を兼ねる）
   const sum = monthSummary(occs, state.checks);
@@ -166,6 +174,7 @@ function openDetail(o) {
   const amount = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：34500', value: s.amount != null ? String(s.amount) : '' });
   const parts = [h('p', { class: 'detail-meta' },
     [o.tag, o.applicableOnly ? '該当者のみ' : null, o.contractBased ? '周期・時期は契約による' : null, dateText(o, true)].filter(Boolean).join(' ・ '))];
+  if (o.rollable && !holidayDataCovers(o.y)) parts.push(h('p', { class: 'notice-late' }, HOLIDAY_WARNING));
   if (o.rolled) parts.push(h('p', { class: 'detail-meta' }, `本来の期限 ${o.nominal.m}/${o.nominal.d} が土日祝日・年末年始のため、翌開庁日に延びています`));
 
   if (t.tip) parts.push(bubble('お得メモ：', t.tip));
@@ -332,6 +341,8 @@ function viewList() {
 function viewYearTable() {
   const occs = occurrencesForYear(ui.year, ctx());
   const out = [h('div', { class: 'list-toolbar' }, yearNav(ui.year, y => { ui.year = y; render(); }))];
+  const hw = holidayWarning(occs, ui.year);
+  if (hw) out.push(hw);
   for (let m = 1; m <= 12; m++) {
     const items = occs.filter(o => o.m === m);
     if (!items.length) continue;

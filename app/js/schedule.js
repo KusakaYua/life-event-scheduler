@@ -3,8 +3,18 @@
 // DOM に触れない純関数だけにしているのは、Node のテストで検算できるようにするため。
 
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, PROCEDURE_BEFORE_DUE } from '../data/templates.js';
-import { HOLIDAYS } from '../data/holidays.js';
+import { HOLIDAYS, HOLIDAY_YEARS } from '../data/holidays.js';
 import { addDays, addMonths, clampDay, daysBetween, daysInMonth, nextBusinessDay, parseIso, toIso } from './dates.js';
+
+// 祝日データがその年を含むか。含まない年は土日・年末年始だけで延長を判定するので、祝日に当たる期限が延びない
+export function holidayDataCovers(year, range = HOLIDAY_YEARS) {
+  return year >= range.from && year <= range.to;
+}
+
+// その年の一覧に「祝日データ範囲外」の注意を出すべきか（休日延長のある項目があり、かつ祝日データが無い年）
+export function needsHolidayWarning(occs, year, range = HOLIDAY_YEARS) {
+  return !holidayDataCovers(year, range) && occs.some(o => o.rollable && o.y === year);
+}
 
 // 利用者が選べる周期（年）。免許の3年/5年、保険の長期契約などに対応する
 export const EVERY_OPTIONS = [1, 2, 3, 4, 5, 10];

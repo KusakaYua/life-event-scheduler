@@ -137,14 +137,18 @@ export const TEMPLATES = [
     review: 'fixed',
   },
   {
-    id: 'pension-prepay-self', title: '国民年金保険料の前納（該当者のみ）', kind: 'deadline', tag: 'お知らせ',
+    id: 'pension-prepay-self', title: '国民年金保険料の前納の申込（該当者のみ）', kind: 'deadline', tag: 'お知らせ',
     when: { work: 'self' }, applicableOnly: true,
-    schedule: { type: 'fixed', dates: [{ m: 2, d: null }] },
+    // 口座振替・クレジットカードで前納する場合の申込期限。現金（納付書）前納の納付期限（4月末・10月末）とは別
+    schedule: { type: 'fixed', dates: [
+      { m: 2, d: null, label: '4月分からの前納・2月末まで' },
+      { m: 8, d: null, label: '10月分からの6か月前納・8月末まで' },
+    ] },
     notifyDaysBefore: [0],
-    todo: 'まとめて前払いすると割引がある。口座振替で前納するなら申込期限を確認する',
-    tip: null,
-    sources: [src('日本年金機構', 'https://www.nenkin.go.jp/')],
-    review: 'unverified',
+    todo: '口座振替・クレジットカードで前納するなら、この月の末日までに申し込む（申込先は日本年金機構の案内を確認）。現金で前納する場合は申込不要で、納付書の期限（4月末・10月末）までに払う',
+    tip: 'まとめて前払いすると保険料の割引がある',
+    sources: [src('日本年金機構 国民年金保険料の前納のご案内（PDF）', 'https://www.nenkin.go.jp/oshirase/taisetu/2022/202201/012707.files/Kansyo2.pdf')],
+    review: 'fixed',
   },
 
   // ───── ふるさと納税 ─────
@@ -171,13 +175,15 @@ export const TEMPLATES = [
     id: 'furusato-onestop', title: 'ワンストップ特例の申請期限（該当者のみ）', kind: 'deadline',
     when: { furusato: true, work: 'employee' }, applicableOnly: true,
     schedule: { type: 'fixed', dates: [{ m: 1, d: 10 }] },
-    todo: '前年に寄附した自治体へ申請書を出す（1/10必着）。申請後に住所が変わったら変更届も1/10まで',
+    todo: '前年に寄附した自治体へ申請書を出す（1/10必着）。申請後に住所が変わったら変更届も1/10まで。1/10が土日祝日の年は郵便が前の平日までに届くよう早めに出す（受付の扱いは寄附先の案内を確認）',
     tip: '確定申告が不要な給与所得者等で、寄附先が5団体以内の人だけ。確定申告や住民税の申告をすると無効になる',
     sources: [
       src('総務省 ふるさと納税 よくある質問', 'https://www.soumu.go.jp/main_sosiki/jichi_zeisei/czaisei/czaisei_seido/furusato/faq/index.html'),
       src('総務省 ふるさと納税の手続き', 'https://www.soumu.go.jp/main_sosiki/jichi_zeisei/czaisei/czaisei_seido/furusato/mechanism/procedure.html'),
     ],
-    review: 'unverified', // 1/10 が土日祝日のときの扱いが未確認
+    // 1/10 が土日祝日のときに延びるかは政府の一次情報で確認できていない。延ばさない（必着として安全側）。
+    // 2027年の1/10は日曜で、郵送は実質1/8（金）到着が必要になる
+    review: 'unverified',
   },
   {
     id: 'furusato-check-resident-tax', title: '住民税の決定通知で控除を確認', kind: 'deadline', tag: 'お知らせ',

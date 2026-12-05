@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {
   matches, occursInYear, firstYearOnOrAfter, occurrencesForYear, nextUp, overdue,
   monthSummary, noticeDates, noticeRule, pendingNotices, dueIso, startIso,
+  holidayDataCovers, needsHolidayWarning,
 } from '../app/js/schedule.js';
 import { addDays, addMonths, clampDay, daysBetween, nextBusinessDay, weekday } from '../app/js/dates.js';
 import { TEMPLATES, NOTIFY_PRESETS } from '../app/data/templates.js';
-import { HOLIDAYS } from '../app/data/holidays.js';
+import { HOLIDAYS, HOLIDAY_YEARS } from '../app/data/holidays.js';
 import { QUESTIONS } from '../app/data/diagnosis.js';
 import { defaultProfile } from '../app/js/state.js';
 
@@ -240,4 +241,47 @@ test('テンプレートの整合性：ID重複なし・型と条件キーが正
       assert.ok((t.schedule.offsetDays != null) !== (t.schedule.offsetMonths != null), `${t.id}: offset`);
     }
   }
+});
+
+test('祝日データ：一覧の日付は HOLIDAY_YEARS の範囲内で、範囲の各年に入っている', () => {
+  const years = [...HOLIDAYS].map(d => Number(d.slice(0, 4)));
+  assert.ok(years.every(y => holidayDataCovers(y)), '範囲外の年の祝日が入っている');
+  for (let y = HOLIDAY_YEARS.from; y <= HOLIDAY_YEARS.to; y++) {
+    assert.ok(years.filter(x => x === y).length >= 16, `${y}年の祝日が足りない`);
+  }
+});
+
+// 更新漏れの検知：毎年2月に翌年分を足す運用（docs/DEV.md）。3月以降に翌年分が無ければ落ちる
+test('祝日データ：今年分があり、3月以降は翌年分も入っている', () => {
+  const now = new Date();
+  const need = now.getFullYear() + (now.getMonth() >= 2 ? 1 : 0);
+  assert.ok(HOLIDAY_YEARS.to >= need, `holidays.js に ${need}年分の祝日を足してください`);
+});
+
+test('祝日データ範囲外：休日延長のある項目がある年だけ注意を出す', () => {
+  const range = { from: 2026, to: 2027 };
+  assert.equal(holidayDataCovers(2027, range), true);
+  assert.equal(holidayDataCovers(2028, range), false);
+  const self = y => occurrencesForYear(y, ctx({ work: 'self' }));
+  assert.equal(needsHolidayWarning(self(2027), 2027, range), false);
+  assert.equal(needsHolidayWarning(self(2028), 2028, range), true);
+  assert.equal(needsHolidayWarning([], 2028, range), false); // 延長対象の項目が無ければ出さない
+  // 範囲外の年は祝日に当たっても延びない（土日・年末年始だけ）：それが注意を出す理由
+  assert.equal(nextBusinessDay('2028-03-20', new Set()), '2028-03-20');
+});
+
+test('国民年金の前納：申込期限は2月末（4月分から）と8月末（10月分からの6か月）', () => {
+  const occ = occurrencesForYear(2027, ctx({ work: 'self' })).filter(o => o.itemId === 'pension-prepay-self');
+  assert.deepEqual(occ.map(o => o.m), [2, 8]);
+  assert.deepEqual(occ.map(o => dueIso(o)), ['2027-02-28', '2027-08-31']);
+  assert.ok(occ.every(o => o.applicableOnly));
+  assert.ok(!occurrencesForYear(2027, ctx({ work: 'employee' })).some(o => o.itemId === 'pension-prepay-self'));
+});
+
+test('ワンストップ特例：1/10が日曜でも延ばさず、土日の郵送到着に注意を書く', () => {
+  const o = find(occurrencesForYear(2027, ctx({ furusato: true, work: 'employee' })), 'furusato-onestop');
+  assert.equal(weekday('2027-01-10'), 0);
+  assert.equal(dueIso(o), '2027-01-10');
+  assert.equal(o.rolled, false);
+  assert.match(o.todo, /土日祝日の年は郵便が前の平日までに届く/);
 });
