@@ -184,3 +184,23 @@ export function buildPlan({ input, ctx, today, rates = ASSUMPTION }) {
     rates: { ...rates },
   };
 }
+
+// 表を CSV にする（表計算ソフトで開ける形。金額は円。Excel が UTF-8 と分かるよう先頭に BOM を付けるのは呼び出し側）
+export function planToCsv(plan) {
+  const cell = v => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
+  const money = vals => plan.years.map(y => (y < plan.thisYear ? '' : vals[y] ?? 0));
+  const rows = [['項目', ...plan.years]];
+  for (const p of plan.people) rows.push([`${p.name || '名前未入力'}（年齢）`, ...plan.years.map(y => p.ages[y] ?? '')]);
+  rows.push(['出来事', ...plan.years.map(y => plan.events.filter(e => e.year === y).map(e => e.label).join(' / '))]);
+  for (const r of plan.income.rows) rows.push([`収入：${r.label}`, ...money(r.values)]);
+  rows.push(['収入合計', ...money(plan.income.total)]);
+  rows.push([`支出：${plan.expense.living.label}`, ...money(plan.expense.living.values)]);
+  for (const c of plan.expense.categories) {
+    rows.push([`支出：${c.label}`, ...money(c.values)]);
+    for (const it of c.items) rows.push([`　${it.label}`, ...money(it.values)]);
+  }
+  rows.push(['支出合計', ...money(plan.expense.total)]);
+  rows.push(['年間収支', ...money(plan.net)]);
+  rows.push(['貯蓄残高', ...money(plan.balance)]);
+  return rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
