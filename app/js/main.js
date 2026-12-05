@@ -11,7 +11,7 @@ import { parseYen, formatYen, furusatoSummary, furusatoForYear, ONESTOP_MAX_CITI
 import { canAddCustom, customLimit } from './plan.js';
 import { load, save, defaultProfile, toBackup, fromBackup, newId } from './state.js';
 import { daysBetween, todayIso } from './dates.js';
-import { h, toast, armedButton, openSheet, download, vest, bubble } from './dom.js';
+import { h, toast, armedButton, openSheet, download, vest, bubble, tabIcon } from './dom.js';
 
 let storage;
 try { storage = window.localStorage; } catch { storage = null; }
@@ -603,7 +603,7 @@ function render() {
     h('main', { class: 'main' }, views[ui.tab]()),
     h('nav', { class: 'tabbar', 'aria-label': 'メイン' }, TABS.map(([k, l]) =>
       h('button', { type: 'button', class: ui.tab === k ? 'is-on' : '', 'aria-current': ui.tab === k ? 'page' : null,
-        onclick: () => { ui.tab = k; render(); } }, h('span', { class: `tab-ico tab-ico-${k}`, 'aria-hidden': 'true' }), l))));
+        onclick: () => { ui.tab = k; render(); } }, tabIcon(k), h('span', { class: 'tab-label' }, l)))));
   window.scrollTo(0, scrollKeep);
 }
 
