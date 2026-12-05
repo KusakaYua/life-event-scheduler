@@ -1,0 +1,14 @@
+{
+  "name": "お金の執事",
+  "short_name": "お金の執事",
+  "description": "年に一度の支払いと手続きを、忘れないための執事。",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

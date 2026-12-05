@@ -1,0 +1,34 @@
+// Service Worker：アプリの骨組みをキャッシュして、電波がなくても開けるようにする。
+// ファイルを変えたら CACHE の版を上げる（古いキャッシュを消すため）。
+// 方針：同じオリジンのファイルは「ネット優先・失敗したらキャッシュ」。更新がすぐ反映されることを優先した。
+
+const CACHE = 'okane-no-shitsuji-v2';
+const SHELL = [
+  './', './index.html', './manifest.webmanifest', './icons/icon.svg', './css/style.css',
+  './js/main.js', './js/dom.js', './js/schedule.js', './js/ics.js', './js/money.js', './js/plan.js', './js/state.js', './js/dates.js',
+  './data/templates.js', './data/diagnosis.js', './data/holidays.js',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith(
+    fetch(e.request)
+      .then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy));
+        return res;
+      })
+      .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html'))),
+  );
+});
