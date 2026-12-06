@@ -148,4 +148,5 @@ export const REPLACED_BY_ESTIMATE = [
   { id: 'resident-tax-self', reason: '住民税は天引き概算で計算しているため' },
   { id: 'prepaid-income-tax', reason: '所得税は天引き概算で計算しているため' },
   { id: 'nhi-notice-self', reason: '国民健康保険料は概算（標準前提）で計算しているため' },
+  { id: 'pension-prepay-self', reason: '国民年金保険料は概算で計算しているため（前納の金額を入れると二重になる）' },
 ];

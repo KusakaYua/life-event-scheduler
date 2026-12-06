@@ -231,3 +231,77 @@ test('CSV：見出しに年、過去の年のお金は空欄、カンマを含�
   assert.deepEqual(bal.slice(1, 3), ['', '']);
   assert.equal(Number(bal[3]), 500_000 + r.income.total[2026] - 1_500_000);
 });
+
+// ───── PR #9 レビューの残件 ─────
+const carTaxIn2026 = r => r.expense.categories.flatMap(c => c.items).find(i => i.key === 'car-tax#0')?.values[2026] ?? 0;
+
+test('今年の支払い：チェック済みは数えない。期限前でも払い済みなら外す', () => {
+  const run = checks => buildPlan({
+    input: { people: [], events: [] }, ctx: ctx({ car: true }, { 'car-tax': { amount: 34500 } }),
+    today: '2026-04-01', checks, rates: ZERO,
+  });
+  assert.equal(carTaxIn2026(run({})), 34500);                                 // 期限（6/1）前・未チェック
+  assert.equal(carTaxIn2026(run({ 'car-tax@2026#0': '2026-03-30' })), 0);     // 期限前に払ってチェック済み
+  assert.equal(run({ 'car-tax@2026#0': '2026-03-30' }).expense.categories.find(c => c.key === 'car').values[2027], 34500); // 来年は数える
+});
+
+test('今年の支払い：期限切れで未チェックは未払いとして数える。使い始める前の期限切れは払い済みとみなす', () => {
+  const run = (since, checks = {}) => buildPlan({
+    input: { people: [], events: [] }, ctx: ctx({ car: true }, { 'car-tax': { amount: 34500 } }),
+    today: '2026-07-15', checks, since, rates: ZERO,
+  });
+  assert.equal(carTaxIn2026(run('2026-01-10')), 34500);                         // 使い始めた後に期限（6/1）→未払い
+  assert.equal(carTaxIn2026(run('2026-01-10', { 'car-tax@2026#0': '2026-05-30' })), 0);
+  assert.equal(carTaxIn2026(run('2026-06-20')), 0);                             // 使い始める前に期限
+  assert.equal(carTaxIn2026(run(null)), 0);                                     // 使い始めた日が不明→従来どおり
+});
+
+test('月が未定の繰り返し支払い（テンプレート）は今年分だけ入り、注意を出す。自分の項目は毎年入るので注意しない', () => {
+  const r = buildPlan({
+    input: { people: [], events: [] },
+    ctx: ctx({ insurance: true }, { 'insurance-annual': { amount: 60000 } }, [{ id: 'c1', title: '会費', freq: 'yearly', month: null, amount: 12000 }]),
+    today: '2026-01-15', rates: ZERO,
+  });
+  const items = r.expense.categories.flatMap(c => c.items);
+  const ins = items.find(i => i.key === 'insurance-annual#0');
+  assert.equal(ins.values[2026], 60000);
+  assert.equal(ins.values[2027], undefined);
+  assert.equal(items.find(i => i.key === 'c1#0').values[2027], 12000);
+  assert.ok(r.warnings.includes('月が決まっていない毎年（隔年）の支払いが1件あり、今年分だけ表に入っています（月を決めると来年以降も入ります）'));
+});
+
+test('教育費：入学の出来事がある子に費用の出来事が無ければ注意を出す。費用を足せば消える', () => {
+  const kid = { ...person('child'), id: 'k1', name: 'はな', birth: '2022-05-01' };
+  const run = events => buildPlan({ input: { people: [me(), kid], events }, ctx: ctx({}), today: '2026-01-15', rates: ZERO });
+  const msg = '教育費は含まれていません（はな）。入学の年などに出来事を足して費用を入れてください';
+  assert.ok(run([]).warnings.includes(msg));
+  assert.ok(run([{ id: 'e1', year: 2029, label: 'ランドセル', amount: 0, personId: 'k1' }]).warnings.includes(msg)); // 0円は費用なし
+  assert.ok(!run([{ id: 'e1', year: 2029, label: '入学準備', amount: 100_000, personId: 'k1' }]).warnings.some(w => /教育費/.test(w)));
+  const grown = { ...kid, birth: '1990-01-01' }; // 入学がすべて過去
+  assert.ok(!buildPlan({ input: { people: [me(), grown], events: [] }, ctx: ctx({}), today: '2026-01-15' }).warnings.some(w => /教育費/.test(w)));
+});
+
+test('国民年金前納として登録した金額も、国民年金の概算と二重に数えない', () => {
+  assert.ok(REPLACED_BY_ESTIMATE.some(r => r.id === 'pension-prepay-self'));
+  const r = buildPlan({
+    input: { people: [me({ incomes: { business: '300-500' } })], events: [] },
+    ctx: ctx({ work: 'self' }, { 'pension-prepay-self': { amount: 200_000 } }),
+    today: '2026-01-15', rates: ZERO,
+  });
+  assert.ok(!r.expense.categories.flatMap(c => c.items).some(i => i.key.startsWith('pension-prepay-self')));
+});
+
+test('CSV：= + - @ で始まる文字の欄は先頭に \' を付ける。マイナスの金額はそのまま', () => {
+  const r = buildPlan({
+    input: { people: [me({ name: '=1+1' })], livingBand: 'o40', savingsBand: 'u100',
+      events: [{ id: 'e1', year: 2027, label: '@SUM(A1)', amount: 1, personId: null }, { id: 'e2', year: 2028, label: '-x,y', amount: 1, personId: null }] },
+    ctx: ctx({}), today: '2026-01-15', rates: ZERO,
+  });
+  const lines = planToCsv(r).trim().split('\r\n');
+  assert.match(lines[1], /^'=1\+1（年齢）,/);
+  const ev = lines.find(l => l.startsWith('出来事,'));
+  assert.ok(ev.includes(",'@SUM(A1),"), '出来事の欄（2027年）');
+  assert.ok(ev.includes(`,"'-x,y",`), '出来事の欄（2028年）：カンマを含むのでくくる');
+  assert.ok(lines.some(l => l.startsWith('　@SUM(A1),')), '内訳の行は全角の字下げで始まるので数式にならない');
+  assert.match(lines.find(l => l.startsWith('年間収支')), /,-\d+/); // 赤字はマイナスの数値のまま
+});

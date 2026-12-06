@@ -47,7 +47,7 @@ export function viewPlanSummary(app) {
     out.push(bubble('生年月日と、ざっくりした金額（幅で選ぶだけ）から、先の見通しの表を作ります。税金・社会保険料は自動で概算します。'));
     out.push(setupCard(app, self));
   } else {
-    const plan = buildPlan({ input: lp, ctx: app.ctx(), today: app.today });
+    const plan = buildPlan({ input: lp, ctx: app.ctx(), today: app.today, checks: app.state.checks, since: app.state.profile.startedAt || null });
     out.push(summary(plan, lp));
     out.push(table(plan));
     if (plan.warnings.length) out.push(h('ul', { class: 'plan-warn' }, plan.warnings.map(w => h('li', null, w))));
@@ -322,6 +322,8 @@ const ESTIMATE_RULES = [
   '住民税は同じ年の天引きとして概算しています。実際は前年の所得をもとに翌年に課税されます。',
   `主業の給与がない人は、国民健康保険（標準前提）と国民年金（月${NATIONAL_PENSION.monthly.toLocaleString('ja-JP')}円・20〜59歳）を自動で概算し、支出に入れています。国保は自治体で違うため、控えめ（高め）に置いた値です。`,
   '年金は額面で入れ、税・社会保険料はまとめて「税・社会保険料（概算）」として引いています。将来想定の概算です。',
+  '65歳以上の介護保険料（年金から天引きされる第1号保険料）は、市区町村と所得で大きく違うため、この概算には入れていません。65歳以上の年の天引きは実際より小さめに出ます。',
+  '教育費は入っていません。子どもの入学の年は自動で表に出しますが、費用は出来事として足してください。',
   '個人事業・副業は利益（売上−経費）で入れます。個人事業と「副業（雑所得・仮）」の区分は仮です。',
 ];
 
@@ -349,7 +351,7 @@ function assumptionsCard() {
         bandList('副業の給与・個人事業と副業の利益', SIDE_BANDS),
         bandList('毎月の生活費', LIVING_BANDS),
         bandList('今の貯蓄', SAVINGS_BANDS)),
-      h('p', { class: 'muted' }, '計算のしかた：年齢は12月31日時点。今年を0年目として、今の値段・今の額を毎年の率で増やします。退職する年からは働く収入0円、年金は受け取り始める年から。今年は残りの月数ぶんだけ数え、今年すでに期限が過ぎた支払いは今の貯蓄に入っているものとします。金額の入っていない支払いは0円とみなさず、表に入れません。住民税・予定納税・国保として登録した金額は、概算と二重にならないよう表では使いません。'),
+      h('p', { class: 'muted' }, '計算のしかた：年齢は12月31日時点。今年を0年目として、今の値段・今の額を毎年の率で増やします。退職する年からは働く収入0円、年金は受け取り始める年から。今年は残りの月数ぶんだけ数え、今年の支払いはチェックしていないものだけ入れます（使い始める前に期限が過ぎたものは、払い済みで今の貯蓄に入っているものとします）。月が決まっていない毎年の支払いは、今年分だけ入ります。金額の入っていない支払いは0円とみなさず、表に入れません。住民税・予定納税・国保・国民年金前納として登録した金額は、概算と二重にならないよう表では使いません。'),
       h('p', { class: 'muted' }, '入学の年：', h('a', { href: SCHOOL_SOURCE.url, target: '_blank', rel: 'noopener noreferrer' }, SCHOOL_SOURCE.label), '。退職年齢の目安：', h('a', { href: RETIRE_SOURCE.url, target: '_blank', rel: 'noopener noreferrer' }, RETIRE_SOURCE.label), '。'),
       h('p', { class: 'muted' }, '目安であり、将来の金額を約束するものではありません。投資助言・保険の募集は行いません。'),
       soon('詳細ページ：天引きの内訳・出典・適用年を見る、実際の額に差し替える'),

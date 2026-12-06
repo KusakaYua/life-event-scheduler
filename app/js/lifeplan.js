@@ -10,8 +10,11 @@
 //   天引き     ：人・年ごとに js/deduction.js で計算（税・社会保険料の制度は今のまま。物価で控除額は増やさない）
 //   手取り     ：額面 − 天引き
 //   支出       ：生活費（月額の代表値×12）×(1+物価上昇率)^t ＋ 国保・国民年金（概算）＋ 年1回の支払い・イベント費用 ×(1+物価上昇率)^t
-//               住民税・予定納税・国保の登録金額は天引き概算と重なるので使わない（data/lifeplan.js の REPLACED_BY_ESTIMATE）
-//   今年       ：残りの月数ぶんだけ数える（今月を含む）。今年の支払いは今日以降に期限が来るものだけ
+//               住民税・予定納税・国保・国民年金前納の登録金額は概算と重なるので使わない（data/lifeplan.js の REPLACED_BY_ESTIMATE）
+//   教育費     ：入学の出来事は自動で置くが費用は0円。費用は利用者が出来事に足す（足していない子には注意を出す）
+//   今年       ：残りの月数ぶんだけ数える（今月を含む）。今年の支払いはチェックしていないものだけ数える。
+//               ただし使い始める前に期限が過ぎたものは払い済み（今の貯蓄に入っている）とみなす
+//   月が未定の繰り返し支払い：スケジューラーと同じく今年分だけ（来年以降は月を決めると入る。注意を出す）
 //   貯蓄残高   ：前年末の残高 ×(1+運用利回り) ＋ 手取り − 支出。今年の始まりの残高＝今の貯蓄
 //   金額は円の整数。年ごとに四捨五入してから足す（表の数字と合計が合うように）
 
@@ -102,9 +105,11 @@ export function lifeEvents(input, years) {
  *   livingBand, savingsBand, events:[{ id, year, label, amount, personId }]
  * @param {object} args.ctx      スケジューラーの ctx（profile, settings, customs, thisYear）。年1回の支払いの金額をここから流す
  * @param {string} args.today    'YYYY-MM-DD'
+ * @param {object} [args.checks] スケジューラーのチェック { [occurrenceKey]: 'YYYY-MM-DD' }。今年の払い済みを外すのに使う
+ * @param {string} [args.since]  使い始めた日（profile.startedAt）。これより前に期限が過ぎた今年の支払いは払い済みとみなす
  * @param {object} [args.rates]  見通しの前提（既定は data/lifeplan.js の ASSUMPTION）
  */
-export function buildPlan({ input, ctx, today, rates = ASSUMPTION }) {
+export function buildPlan({ input, ctx, today, checks = {}, since = null, rates = ASSUMPTION }) {
   const now = parseIso(today);
   const thisYear = now.y;
   const people = input.people || [];
@@ -219,6 +224,15 @@ export function buildPlan({ input, ctx, today, rates = ASSUMPTION }) {
 
   const withoutAmount = new Set(); // 金額が入っていない項目（未入力を0円と推測しない＝表には入れず、件数で知らせる）
   const replacedUsed = new Set();  // 概算に置き換えた登録項目（金額が入っていたもの）
+  const undatedRepeat = new Set(); // 月が未定の繰り返し支払い（今年分だけ入る）
+  // 今年の支払いを数えるか：チェック済みは払い済み。期限切れで未チェックは未払いとして数えるが、
+  // 使い始める前（since より前）に期限が来たもの・使い始めた日が分からないときの期限切れは今の貯蓄に入っているとみなす
+  const countThisYear = o => {
+    if (checks[o.key]) return false;
+    if (!o.m) return true;
+    const due = dueIso(o);
+    return due >= today || (!!since && due >= since);
+  };
   for (const y of future) {
     for (const o of occurrencesForYear(y, { ...ctx, thisYear })) {
       if (REPLACED.has(o.itemId)) { if (Number.isInteger(o.amount)) replacedUsed.add(o.itemId); continue; }
@@ -226,8 +240,9 @@ export function buildPlan({ input, ctx, today, rates = ASSUMPTION }) {
         if (PAYING_KINDS.has(o.kind)) withoutAmount.add(o.itemId); // 手続き・締切は金額が無いのがふつうなので数えない
         continue;
       }
-      if (y === thisYear && o.m && dueIso(o) < today) continue; // 今年の済んだ分は今の貯蓄に入っている
+      if (y === thisYear && !countThisYear(o)) continue;
       if (o.m == null && o.scheduleType === 'event') continue;   // 日付未定の手続きは年が決まらない
+      if (o.m == null && o.scheduleType === 'user') undatedRepeat.add(o.itemId); // 今年分しか出てこない（schedule.js が来年以降を出さない）
       add(categoryOf(o.itemId, o.origin), o.seriesId || o.itemId, o.title, y, grow(o.amount, rates.inflation, y - thisYear));
     }
     for (const e of input.events || []) {
@@ -237,7 +252,17 @@ export function buildPlan({ input, ctx, today, rates = ASSUMPTION }) {
     }
   }
   if (withoutAmount.size) warnings.push(`金額が入っていない支払いが${withoutAmount.size}件あります（表には入っていません。項目を押して金額を入れると流れます）`);
-  if (replacedUsed.size) warnings.push(`住民税・予定納税・国保として登録した金額（${replacedUsed.size}件）は、二重に数えないよう表では使わず、概算に置き換えています`);
+  if (replacedUsed.size) warnings.push(`住民税・予定納税・国保・国民年金前納として登録した金額（${replacedUsed.size}件）は、二重に数えないよう表では使わず、概算に置き換えています`);
+  if (undatedRepeat.size) warnings.push(`月が決まっていない毎年（隔年）の支払いが${undatedRepeat.size}件あり、今年分だけ表に入っています（月を決めると来年以降も入ります）`);
+
+  // ── 教育費の注意：入学の出来事は自動で置くが、費用は入っていない。費用を入れた出来事が1つもない子を挙げる
+  const childIds = new Set(people.filter(p => p.relation === 'child').map(p => p.id));
+  const entered = new Set(lifeEvents(input, future).filter(e => e.auto && childIds.has(e.personId)).map(e => e.personId));
+  const noCost = [...entered].filter(id => !(input.events || []).some(e => e.personId === id && Number.isInteger(e.amount) && e.amount > 0));
+  if (noCost.length) {
+    const names = noCost.map(id => nameOf(people.find(p => p.id === id))).join('・');
+    warnings.push(`教育費は含まれていません（${names}）。入学の年などに出来事を足して費用を入れてください`);
+  }
   const categories = [...cats.values()].filter(c => c.items.size)
     .map(c => ({ ...c, items: [...c.items.values()] }));
 
@@ -278,7 +303,14 @@ export function buildPlan({ input, ctx, today, rates = ASSUMPTION }) {
 
 // 表を CSV にする（表計算ソフトで開ける形。金額は円。Excel が UTF-8 と分かるよう先頭に BOM を付けるのは呼び出し側）
 export function planToCsv(plan) {
-  const cell = v => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
+  // 文字の欄が = + - @（とタブ・改行）で始まると表計算ソフトが数式として開くので、先頭に ' を付けて文字のままにする。
+  // 金額（数値）はマイナスでもそのまま
+  const text = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v));
+  const cell = v => {
+    if (v == null) return '';
+    const s = text(v);
+    return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
   const money = vals => plan.years.map(y => (y < plan.thisYear ? '' : vals[y] ?? 0));
   const rows = [['項目', ...plan.years]];
   for (const p of plan.people) rows.push([`${p.name || '名前未入力'}（年齢）`, ...plan.years.map(y => p.ages[y] ?? '')]);
