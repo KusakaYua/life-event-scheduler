@@ -212,3 +212,50 @@ textarea { resize: vertical; }
 /* ── お知らせ ── */
 #toast { position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + var(--sp-3)); transform: translateX(-50%); z-index: 20; background: var(--c-text); color: #fff; padding: var(--sp-2) var(--sp-3); border-radius: 999px; font-size: var(--fs-title); max-width: calc(100% - var(--sp-5)); }
 #warn { background: #fdecea; color: var(--c-danger); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-title); }
+
+/* ── ライフプラン表 ── */
+.row-btn { grid-template-columns: 1fr auto; width: 100%; border: 0; border-bottom: 1px solid var(--c-line); background: none; text-align: left; font: inherit; color: inherit; }
+.row-chev { color: var(--c-muted); font-size: var(--fs-h); }
+.btn-danger-text { color: var(--c-danger); border-color: var(--c-danger); }
+.plan-local { font-size: var(--fs-sub); color: var(--c-muted); background: var(--c-soft); border-radius: var(--radius); padding: var(--sp-1) var(--sp-2); }
+.plan-h { font-size: var(--fs-h); }
+.plan-summary { padding: var(--sp-2) var(--sp-3); display: grid; gap: var(--sp-1); border-left: 4px solid var(--c-gold); }
+.plan-summary-head { display: flex; justify-content: space-between; align-items: center; }
+.plan-badge { font-size: var(--fs-sub); font-weight: 700; color: var(--c-green); border: 1px solid var(--c-green); border-radius: 999px; padding: 0 var(--sp-2); }
+.plan-warn { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--sp-3) + var(--sp-2)); font-size: var(--fs-sub); color: var(--c-danger); background: #fdecea; border-radius: var(--radius); display: grid; gap: var(--sp-1); }
+.plan-card { padding-bottom: var(--sp-2); }
+.plan-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; border-top: 1px solid var(--c-line); border-bottom: 1px solid var(--c-line); margin-bottom: var(--sp-2); }
+.plan-table { border-collapse: separate; border-spacing: 0; font-size: var(--fs-sub); font-variant-numeric: tabular-nums; }
+.plan-table th, .plan-table td { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--c-line); white-space: nowrap; text-align: right; min-width: 56px; background: var(--c-bg); }
+/* 行見出し（名前・項目）を左に固定 */
+.plan-table th[scope="row"], .plan-table th.plan-corner { position: sticky; left: 0; z-index: 2; text-align: left; min-width: 96px; max-width: 128px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; border-right: 1px solid var(--c-line); }
+.plan-yr th { font-weight: 700; color: var(--c-text); }
+.plan-yr th.plan-corner { color: var(--c-muted); z-index: 3; }
+.plan-table .is-past { color: var(--c-muted); background: #fafafa; }
+.plan-table .has-ev { background: #fbf4e1; }        /* 出来事のある年（淡い黄色） */
+.plan-table th.is-now, .plan-table td.is-now { box-shadow: inset 2px 0 0 var(--c-gold), inset -2px 0 0 var(--c-gold); }
+.plan-table th.is-now { background: var(--c-gold-weak); }
+.plan-age td { color: var(--c-muted); }
+.plan-ev { text-align: left; vertical-align: top; }
+.plan-ev-chip { display: block; font-size: 10px; line-height: 1.3; color: var(--c-green); font-weight: 700; white-space: normal; min-width: 64px; }
+.plan-sum th, .plan-sum td { font-weight: 700; }
+.plan-sub th[scope="row"] { padding-left: var(--sp-3); color: var(--c-muted); }
+.plan-sub td { color: var(--c-muted); }
+.plan-bal td { border-bottom: 2px solid var(--c-green); }
+.plan-table .is-neg { color: var(--c-danger); }
+.plan-toggle { border: 0; background: none; padding: 0; font: inherit; font-weight: inherit; color: var(--c-green); cursor: pointer; min-height: 28px; text-align: left; }
+.plan-assume .assume-list { margin: 0 var(--sp-3) var(--sp-2); display: grid; gap: var(--sp-2); }
+.plan-assume dt { font-weight: 700; font-size: var(--fs-title); }
+.plan-assume dd { margin: 0; display: grid; gap: 2px; font-size: var(--fs-title); }
+.plan-assume dd a { word-break: break-all; }
+.plan-adult { padding: 0; }
+.plan-sub-h { font-size: var(--fs-title); font-weight: 700; margin: var(--sp-2) 0 0; }
+.field-check { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; }
+.field-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--c-green); }
+.plan-rules { margin: 0; padding-left: 1.2em; display: grid; gap: var(--sp-1); font-size: var(--fs-sub); }
+.plan-bands { font-size: var(--fs-sub); }
+.plan-bands summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--c-green); font-weight: 700; }
+.plan-band-h { margin: var(--sp-2) 0 0; font-weight: 700; }
+.plan-band-list { margin: 0; padding-left: 1.2em; color: var(--c-muted); }
+/* 内訳の行見出しは長い（「名前・収入源：社会保険料」）ので、省略せず折り返して全部見せる */
+.plan-sub th[scope="row"] { white-space: normal; text-overflow: clip; line-height: 1.35; min-width: 128px; max-width: 144px; }

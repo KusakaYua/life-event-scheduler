@@ -15,6 +15,15 @@ export function defaultProfile() {
   };
 }
 
+// 簡易ライフプラン表の入力。金額は帯（幅）で持ち、正確な額は聞かない（正確な額への差し替えは詳細ページ側）。年金の見込額だけは円の整数（任意）
+//   people : [{ id, name, birth:'YYYY-MM-DD', relation:'self'|'spouse'|'child'|'other', retireAge,
+//              incomes:{ salaryMain, salarySide, business, sideMisc }（帯の値。data/lifeplan.js の INCOME_KINDS）,
+//              pension:{ perYear(円・額面), startAge }, prefecture（協会けんぽの都道府県）, spouseDeduction, dependents }]
+//   events : [{ id, year, label, amount(円・今の値段), personId }]
+export function defaultLifeplan() {
+  return { people: [], livingBand: null, savingsBand: null, events: [] };
+}
+
 export function defaultState() {
   return {
     v: SCHEMA_VERSION,
@@ -24,6 +33,7 @@ export function defaultState() {
     checks: {},     // 払った（済んだ）チェック { [occurrenceKey]: 'YYYY-MM-DD' }
     furusato: [],   // { id, city, amount, item, date, onestop }
     payments: [],   // 支払いメモ { id, date, amount, note }
+    lifeplan: defaultLifeplan(), // 簡易ライフプラン表の入力（js/lifeplan.js の buildPlan の input）
     plan: 'free',
   };
 }
@@ -44,6 +54,7 @@ export function normalize(raw) {
     furusato: Array.isArray(raw.furusato) ? raw.furusato : [],
     payments: Array.isArray(raw.payments) ? raw.payments : [],
     plan: typeof raw.plan === 'string' ? raw.plan : 'free',
+    lifeplan: normalizeLifeplan(raw.lifeplan),
   };
 }
 
@@ -73,3 +84,27 @@ export function fromBackup(obj) {
 }
 
 export const newId = (prefix = '') => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+const INCOME_KEYS = ['salaryMain', 'salarySide', 'business', 'sideMisc'];
+function normalizeLifeplan(raw) {
+  const d = defaultLifeplan();
+  if (!isObj(raw)) return d;
+  const str = v => (typeof v === 'string' ? v : null);
+  const int = v => (Number.isInteger(v) ? v : null);
+  return {
+    people: (Array.isArray(raw.people) ? raw.people : []).filter(isObj).map(p => ({
+      id: str(p.id) || newId(), name: str(p.name) || '', birth: str(p.birth),
+      relation: ['self', 'spouse', 'child', 'other'].includes(p.relation) ? p.relation : 'other',
+      retireAge: int(p.retireAge),
+      incomes: Object.fromEntries(INCOME_KEYS.map(k => [k, str(p.incomes?.[k])])),
+      pension: { perYear: int(p.pension?.perYear), startAge: int(p.pension?.startAge) },
+      prefecture: str(p.prefecture),
+      spouseDeduction: p.spouseDeduction === true,
+      dependents: Number.isInteger(p.dependents) && p.dependents > 0 ? p.dependents : 0,
+    })),
+    livingBand: str(raw.livingBand), savingsBand: str(raw.savingsBand),
+    events: (Array.isArray(raw.events) ? raw.events : []).filter(e => isObj(e) && Number.isInteger(e.year)).map(e => ({
+      id: str(e.id) || newId(), year: e.year, label: str(e.label) || '', amount: int(e.amount), personId: str(e.personId),
+    })),
+  };
+}

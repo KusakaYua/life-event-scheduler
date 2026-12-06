@@ -2,12 +2,13 @@
 // ファイルを変えたら CACHE の版を上げる（古いキャッシュを消すため）。
 // 方針：同じオリジンのファイルは「ネット優先・失敗したらキャッシュ」。更新がすぐ反映されることを優先した。
 
-const CACHE = 'okane-no-shitsuji-v3';
+const CACHE = 'okane-no-shitsuji-v5';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './icons/icon.svg', './icons/favicon.svg', './icons/favicon-32.png', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
   './js/main.js', './js/dom.js', './js/schedule.js', './js/ics.js', './js/money.js', './js/plan.js', './js/state.js', './js/dates.js',
-  './data/templates.js', './data/diagnosis.js', './data/holidays.js',
+  './js/lifeplan.js', './js/deduction.js', './js/plan-summary.js',
+  './data/templates.js', './data/diagnosis.js', './data/holidays.js', './data/lifeplan.js', './data/deduction-params.js',
 ];
 
 self.addEventListener('install', e => {
