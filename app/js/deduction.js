@@ -1,4 +1,4 @@
-// 天引き概算の処理（税金・社会保険料）。値（料率・控除額・閾値）は data/deduction-params.js、ここは「どう計算するか」だけ。
+// 天引き概算の処理（税金・社会保険料）。値（料率・控除額・閾値・年齢の区切り）は data/params/（年版）、ここは「どう計算するか」だけ。
 // DOM に触れない純関数だけにしている（Node のテストで検算できるように）。ライフプラン集計（js/lifeplan.js）から1人・1年ずつ呼ぶ。
 //
 // ■ 計算の決まり（概算ページの前提欄・詳細ページにも同じことを出す）
@@ -12,16 +12,19 @@
 //   住民税     ：合計所得 −（社会保険料控除＋43万円＋配偶者控除＋扶養控除）を千円未満切り捨て ×10%（百円未満切り捨て）＋均等割
 //               同じ年の天引きとして概算する（実際は前年の所得をもとに翌年課税）。所得割がかからない人は均等割も0とする
 //   按分       ：所得税・住民税は収入源ごとの「所得」の割合で分けて表示する（合計は分ける前と一致させる）
+//   年版       ：どの関数も year を受け取り、data/params/index.js の paramsFor(year) の値で計算する
+//               その年版に無い項目は0として扱う（控除・料率・保険料が0。例：防衛特別所得税は2027年版から）
+//   年齢の区切り：65歳・40〜64歳・20〜59歳などは年版の ages から読む（ここに直書きしない）
 //   金額は円の整数
 
-import {
-  SALARY_DEDUCTION, BASIC_DEDUCTION, INCOME_TAX_TABLE, RECONSTRUCTION_TAX, SPOUSE_DEDUCTION, DEPENDENT_DEDUCTION,
-  PENSION_DEDUCTION, RESIDENT_TAX, KENPO_RATES, KENPO_STANDARD_RATE, SOCIAL_INSURANCE, NHI_STANDARD, NATIONAL_PENSION,
-  DEPENDENT_INCOME_LIMIT,
-} from '../data/deduction-params.js';
+import { paramsFor } from '../data/params/index.js';
 
 const floorTo = (n, unit) => Math.floor(n / unit) * unit;
 const pos = n => Math.max(0, n);
+const itemsOf = year => paramsFor(year).items;
+const rateOf = item => item?.rate ?? 0; // 無い項目は0
+// 年齢の範囲 { from, to } に入っているか。範囲が無ければ入っていない（＝払わない）
+export const inAgeRange = (age, range) => !!range && age >= range.from && age <= range.to;
 
 // [上限, 率, 加算額] の表から控除額を引く。inclusive=true なら上限「以下」、false なら「未満」
 function byRateTable(rows, amount, inclusive) {
@@ -30,68 +33,83 @@ function byRateTable(rows, amount, inclusive) {
 }
 
 // 給与所得控除（収入を超えない）
-export function salaryDeduction(gross) {
-  if (gross <= 0) return 0;
-  return Math.min(gross, byRateTable(SALARY_DEDUCTION.rows, gross, true));
+export function salaryDeduction(gross, year) {
+  const t = itemsOf(year).salaryDeduction;
+  if (gross <= 0 || !t) return 0;
+  return Math.min(gross, byRateTable(t.rows, gross, true));
 }
 
 // 公的年金等控除（収入を超えない）。年齢は12月31日時点
-export function pensionDeduction(gross, age) {
-  if (gross <= 0) return 0;
-  return Math.min(gross, byRateTable(age >= 65 ? PENSION_DEDUCTION.over65 : PENSION_DEDUCTION.under65, gross, false));
+export function pensionDeduction(gross, age, year) {
+  const { pensionDeduction: t, ages } = itemsOf(year);
+  if (gross <= 0 || !t) return 0;
+  const elderly = ages?.pensionDeductionElderly != null && age >= ages.pensionDeductionElderly;
+  return Math.min(gross, byRateTable(elderly ? t.over65 : t.under65, gross, false));
 }
 
-// 基礎控除（所得税）。年で表を選ぶ
+// 基礎控除（所得税）
 export function basicDeduction(totalIncome, year) {
-  const t = BASIC_DEDUCTION.byYear.find(b => year >= b.from && year <= b.to) || BASIC_DEDUCTION.byYear[0];
-  return t.rows.find(([lim]) => totalIncome <= lim)[1];
+  const t = itemsOf(year).basicDeduction;
+  return t ? t.rows.find(([lim]) => totalIncome <= lim)[1] : 0;
 }
 
-// 所得税（復興特別所得税を含む）。taxable は千円未満切り捨て済みの課税所得
-export function incomeTaxOn(taxable) {
-  if (taxable <= 0) return 0;
-  const [, rate, minus] = INCOME_TAX_TABLE.rows.find(([lim]) => taxable < lim);
+// 所得税に上乗せする税の率の合計（surtax: true の項目。2026年は復興2.1%、2027年は復興1.1%＋防衛1%）
+export function surtaxRate(year) {
+  const sum = Object.values(itemsOf(year)).filter(it => it.surtax).reduce((a, it) => a + rateOf(it), 0);
+  return Math.round(sum * 1e6) / 1e6; // 0.011 + 0.01 の小数誤差を避ける
+}
+
+// 所得税（付加税を含む）。taxable は千円未満切り捨て済みの課税所得
+export function incomeTaxOn(taxable, year) {
+  const t = itemsOf(year).incomeTaxTable;
+  if (taxable <= 0 || !t) return 0;
+  const [, rate, minus] = t.rows.find(([lim]) => taxable < lim);
   const base = Math.floor(taxable * rate - minus);
-  return floorTo(Math.floor(base * (1 + RECONSTRUCTION_TAX.rate)), 100);
+  return floorTo(Math.floor(base * (1 + surtaxRate(year))), 100);
 }
 
 // 配偶者控除 [所得税, 住民税]
-function spouseDeduction(totalIncome) {
-  const r = SPOUSE_DEDUCTION.rows.find(([lim]) => totalIncome <= lim);
+function spouseDeduction(totalIncome, year) {
+  const t = itemsOf(year).spouseDeduction;
+  if (!t) return { incomeTax: 0, residentTax: 0 };
+  const r = t.rows.find(([lim]) => totalIncome <= lim);
   return { incomeTax: r[1], residentTax: r[2] };
 }
 
 // 協会けんぽの健康保険料率（小数）。都道府県が選ばれていなければ標準前提
-export function kenpoRate(prefecture) {
-  const pct = KENPO_RATES[prefecture] ?? KENPO_STANDARD_RATE;
+export function kenpoRate(prefecture, year) {
+  const P = paramsFor(year);
+  const pct = P.items.health?.rates?.[prefecture] ?? P.kenpoStandardRate;
   return Math.round(pct * 100) / 10_000; // 9.85 → 0.0985（÷100 の小数誤差を避ける）
 }
 
 // 主業の給与にかかる社会保険料（本人負担・年額）
-export function employeeSocialInsurance({ gross, age, prefecture }) {
-  const si = SOCIAL_INSURANCE, share = si.employeeShare.rate;
+export function employeeSocialInsurance({ gross, age, prefecture, year }) {
+  const it = itemsOf(year), share = rateOf(it.employeeShare);
   if (gross <= 0) return { health: 0, care: 0, childSupport: 0, pension: 0, employment: 0, total: 0 };
-  const health = Math.round(gross * kenpoRate(prefecture) * share);
-  const care = age >= 40 && age <= 64 ? Math.round(gross * si.care.rate * share) : 0;
-  const childSupport = Math.round(gross * si.childSupport.rate * share);
-  const pensionBase = Math.min(gross, si.pension.monthlyCap * 12);
-  const pension = Math.round(pensionBase * si.pension.rate * share);
-  const employment = Math.round(gross * si.employment.rate);
+  const health = Math.round(gross * kenpoRate(prefecture, year) * share);
+  const care = inAgeRange(age, it.ages?.careInsurance) ? Math.round(gross * rateOf(it.care) * share) : 0;
+  const childSupport = Math.round(gross * rateOf(it.childSupport) * share);
+  const pensionBase = Math.min(gross, it.pension?.annualCap ?? Infinity);
+  const pension = Math.round(pensionBase * rateOf(it.pension) * share);
+  const employment = Math.round(gross * rateOf(it.employment));
   return { health, care, childSupport, pension, employment, total: health + care + childSupport + pension + employment };
 }
 
 // 国民健康保険料（標準前提・1人分・年額）
-export function nhiPremium({ totalIncome, age }) {
-  const n = NHI_STANDARD;
+export function nhiPremium({ totalIncome, age, year }) {
+  const { nhi: n, ages } = itemsOf(year);
+  if (!n) return 0;
   const base = pos(totalIncome - n.basic);
   const medical = Math.min(n.cap, Math.round(base * n.incomeRate) + n.perCapita);
-  const care = age >= 40 && age <= 64 ? Math.min(n.careCap, Math.round(base * n.careIncomeRate) + n.carePerCapita) : 0;
+  const care = inAgeRange(age, ages?.careInsurance) ? Math.min(n.careCap, Math.round(base * n.careIncomeRate) + n.carePerCapita) : 0;
   return medical + care;
 }
 
-// 国民年金保険料（年額）。20〜59歳だけ
-export function nationalPensionPremium(age) {
-  return age >= 20 && age <= 59 ? NATIONAL_PENSION.monthly * 12 : 0;
+// 国民年金保険料（年額）。ages.nationalPension の範囲（20〜59歳）だけ
+export function nationalPensionPremium(age, year) {
+  const { nationalPension: np, ages } = itemsOf(year);
+  return np && inAgeRange(age, ages?.nationalPension) ? np.monthly * 12 : 0;
 }
 
 // 合計を重みの割合で分ける（端数は大きい順に1円ずつ配って、合計を一致させる）
@@ -121,34 +139,36 @@ export const WORK_KINDS = ['salaryMain', 'salarySide', 'business', 'sideMisc'];
  * @param {boolean} [a.spouseIsEmployee] 配偶者が会社の社会保険に入っている（扶養に入れるかの判定）
  */
 export function estimateDeductions({ year, age, incomes, spouse = false, dependents = 0, prefecture = null, spouseIsEmployee = false }) {
+  const it = itemsOf(year);
   const inc = Object.fromEntries([...WORK_KINDS, 'pension'].map(k => [k, pos(Math.round(incomes[k] || 0))]));
   const salaryGross = inc.salaryMain + inc.salarySide;
-  const salaryIncome = salaryGross - salaryDeduction(salaryGross);
-  const pensionIncome = inc.pension - pensionDeduction(inc.pension, age);
+  const salaryIncome = salaryGross - salaryDeduction(salaryGross, year);
+  const pensionIncome = inc.pension - pensionDeduction(inc.pension, age, year);
   const totalIncome = salaryIncome + inc.business + inc.sideMisc + pensionIncome;
 
   // 社会保険の入り方
   const otherGross = inc.salarySide + inc.business + inc.sideMisc + inc.pension;
   const coverage = inc.salaryMain > 0 ? 'employee'
-    : spouseIsEmployee && otherGross < DEPENDENT_INCOME_LIMIT.amount ? 'dependent'
+    : spouseIsEmployee && it.dependentIncomeLimit && otherGross < it.dependentIncomeLimit.amount ? 'dependent'
     : 'nhi';
-  const social = employeeSocialInsurance({ gross: inc.salaryMain, age, prefecture });
-  const nhi = coverage === 'nhi' ? nhiPremium({ totalIncome, age }) : 0;
-  const nationalPension = coverage === 'nhi' ? nationalPensionPremium(age) : 0;
+  const social = employeeSocialInsurance({ gross: inc.salaryMain, age, prefecture, year });
+  const nhi = coverage === 'nhi' ? nhiPremium({ totalIncome, age, year }) : 0;
+  const nationalPension = coverage === 'nhi' ? nationalPensionPremium(age, year) : 0;
   const socialPaid = social.total + nhi + nationalPension; // 社会保険料控除
 
   // 所得税
-  const sp = spouse ? spouseDeduction(totalIncome) : { incomeTax: 0, residentTax: 0 };
+  const sp = spouse ? spouseDeduction(totalIncome, year) : { incomeTax: 0, residentTax: 0 };
   const dep = Math.max(0, Math.floor(dependents || 0));
-  const itDeductions = { social: socialPaid, basic: basicDeduction(totalIncome, year), spouse: sp.incomeTax, dependents: dep * DEPENDENT_DEDUCTION.incomeTax };
+  const itDeductions = { social: socialPaid, basic: basicDeduction(totalIncome, year), spouse: sp.incomeTax, dependents: dep * (it.dependentDeduction?.incomeTax ?? 0) };
   const itTaxable = floorTo(pos(totalIncome - Object.values(itDeductions).reduce((a, b) => a + b, 0)), 1000);
-  const incomeTax = incomeTaxOn(itTaxable);
+  const incomeTax = incomeTaxOn(itTaxable, year);
 
   // 住民税
-  const rtDeductions = { social: socialPaid, basic: RESIDENT_TAX.basic, spouse: sp.residentTax, dependents: dep * DEPENDENT_DEDUCTION.residentTax };
+  const rt = it.residentTax;
+  const rtDeductions = { social: socialPaid, basic: rt?.basic ?? 0, spouse: sp.residentTax, dependents: dep * (it.dependentDeduction?.residentTax ?? 0) };
   const rtTaxable = floorTo(pos(totalIncome - Object.values(rtDeductions).reduce((a, b) => a + b, 0)), 1000);
-  const incomeLevy = floorTo(rtTaxable * RESIDENT_TAX.rate, 100);
-  const residentTax = incomeLevy > 0 ? incomeLevy + RESIDENT_TAX.perCapita : 0;
+  const incomeLevy = floorTo(rtTaxable * rateOf(rt), 100);
+  const residentTax = incomeLevy > 0 ? incomeLevy + (rt?.perCapita ?? 0) : 0;
 
   // 収入源ごとの所得（按分の重み）。給与所得は主業・副業の額面の割合で分ける
   const salaryShare = allocate(salaryIncome, { salaryMain: inc.salaryMain, salarySide: inc.salarySide });

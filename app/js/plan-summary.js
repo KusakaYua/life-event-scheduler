@@ -8,7 +8,8 @@ import {
   ASSUMPTIONS, INCOME_KINDS, SALARY_BANDS, SIDE_BANDS, LIVING_BANDS, SAVINGS_BANDS, DEFAULTS, LIFEPLAN_META,
   RETIRE_SOURCE, SCHOOL_SOURCE, DIAGNOSIS_INCOME_TO_BAND,
 } from '../data/lifeplan.js';
-import { PREFECTURES, KENPO_STANDARD_RATE, DEDUCTION_META, NATIONAL_PENSION } from '../data/deduction-params.js';
+import { paramsFor, LATEST_PARAM_YEAR } from '../data/params/index.js';
+import { pensionAdjustRate, simulatePensionTiming } from './pension.js';
 import { defaultLifeplan, newId } from './state.js';
 import { parseYen } from './money.js';
 import { h, toast, armedButton, openSheet, download, bubble } from './dom.js';
@@ -55,7 +56,7 @@ export function viewPlanSummary(app) {
     out.push(eventsCard(app, plan));
     out.push(dataCard(app, plan));
   }
-  out.push(assumptionsCard());
+  out.push(assumptionsCard(app));
   return out;
 }
 
@@ -110,7 +111,7 @@ function summary(plan, lp) {
     h('div', { class: 'plan-summary-head' }, h('span', { class: 'eyebrow' }, '見通し（概算）'), h('span', { class: 'plan-badge' }, '目安')),
     h('p', null, msg),
     h('p', { class: 'muted' }, '機械計算の目安です（AIは使っていません）。税金・社会保険料は自動の概算です。前提は下の「前提と根拠」にあります。'),
-    noPref.length ? h('p', { class: 'muted' }, `都道府県が選ばれていないので、健康保険料は標準前提（協会けんぽ・${KENPO_STANDARD_RATE}%）で計算しています。`) : null);
+    noPref.length ? h('p', { class: 'muted' }, `都道府県が選ばれていないので、健康保険料は標準前提（協会けんぽ・${paramsFor(plan.thisYear).kenpoStandardRate}%）で計算しています。`) : null);
 }
 
 // ───── 表 ─────
@@ -177,7 +178,7 @@ function keepScroll(el) {
 function personSub(p) {
   if (p.relation === 'child') return p.birth?.replaceAll('-', '/') || '';
   const incomes = INCOME_KINDS.filter(k => p.incomes?.[k.key]).map(k => `${k.label} ${bandLabel(k.bands, p.incomes[k.key])}`);
-  if (p.pension?.perYear) incomes.push(`年金 年${man(p.pension.perYear)}万円`);
+  if (p.pension?.perYear) incomes.push(`年金 年${man(p.pension.perYear)}万円（65歳時点）・${p.pension.startAge ?? DEFAULTS.pensionStartAge}歳から`);
   return [p.birth?.replaceAll('-', '/'), incomes.length ? incomes.join('・') : '収入なし'].filter(Boolean).join(' ・ ');
 }
 
@@ -201,8 +202,25 @@ function inputsCard(app) {
       field('今の貯蓄', savings)));
 }
 
+// 受給開始年齢の増減を1行で（例：70歳から → 42%増）
+const rateText = rate => (rate === 0 ? '増減なし' : `${Math.round(Math.abs(rate) * 1000) / 10}%${rate < 0 ? '減' : '増'}`);
+
+// 受給開始年齢ごとの比較表（65歳時点の見込額から）。額面・税や保険料を引く前
+function pensionTimingTable({ base65, birth, year, current }) {
+  const sim = simulatePensionTiming({ base65, birth, year });
+  if (!sim.rows.length) return h('p', { class: 'muted' }, 'この年の前提には繰上げ・繰下げの率がないので、比べられません。');
+  return h('div', { class: 'plan-scroll' }, h('table', { class: 'plan-timing' },
+    h('thead', null, h('tr', null, ['開始年齢', '増減', '年額', `${sim.baseAge}歳開始と総額が並ぶ年齢`].map(t => h('th', { scope: 'col' }, t)))),
+    h('tbody', null, sim.rows.map(r => h('tr', { class: r.startAge === current ? 'is-now' : '' },
+      h('td', null, `${r.startAge}歳`), h('td', null, rateText(r.rate)), h('td', null, `${man(r.perYear)}万円`),
+      h('td', null, r.startAge === sim.baseAge ? '―' : r.breakEvenAge == null ? '100歳までに並ばない'
+        : `${r.breakEvenAge}歳${r.startAge > sim.baseAge ? 'から多くなる' : 'から少なくなる'}`))))));
+}
+
 function openPerson(app, existing) {
   const lp = app.state.lifeplan;
+  const thisYear = Number(app.today.slice(0, 4));
+  const P = paramsFor(thisYear);
   const p = existing || newPerson('child');
   const name = h('input', { type: 'text', value: p.name || '', autocomplete: 'off' });
   const birth = h('input', { type: 'date', value: p.birth || '' });
@@ -211,9 +229,30 @@ function openPerson(app, existing) {
   const incomeSel = Object.fromEntries(INCOME_KINDS.map(k => [k.key, bandSelect(k.bands, p.incomes?.[k.key], 'なし')]));
   const retire = h('input', { type: 'number', inputmode: 'numeric', min: 40, max: 90, value: p.retireAge ?? DEFAULTS.retireAge });
   const pension = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：180', value: p.pension?.perYear ? String(Math.round(p.pension.perYear / 10_000)) : '' });
-  const pStart = h('input', { type: 'number', inputmode: 'numeric', min: 0, max: 75, value: p.pension?.startAge ?? DEFAULTS.pensionStartAge });
-  const pref = h('select', null, h('option', { value: '', selected: !p.prefecture }, `選ばない（標準前提 ${KENPO_STANDARD_RATE}%）`),
-    PREFECTURES.map(x => h('option', { value: x, selected: p.prefecture === x }, x)));
+  const timing = P.items.pensionTiming;
+  const pStart = h('input', { type: 'number', inputmode: 'numeric', min: timing?.earliestAge ?? 60, max: timing?.latestAge ?? 75, value: p.pension?.startAge ?? DEFAULTS.pensionStartAge });
+  const pref = h('select', null, h('option', { value: '', selected: !p.prefecture }, `選ばない（標準前提 ${P.kenpoStandardRate}%）`),
+    P.prefectures.map(x => h('option', { value: x, selected: p.prefecture === x }, x)));
+  // 受給開始年齢の増減率と比較表（入力に合わせて書き換える）
+  const pRate = h('span', { class: 'field-hint' });
+  const pTable = h('div');
+  const syncPension = () => {
+    const base65 = parseYen(pension.value);
+    const start = Number(pStart.value);
+    const by = birth.value ? Number(birth.value.slice(0, 4)) : null;
+    const yr = by != null ? by + start : thisYear;
+    const adj = Number.isInteger(start) ? pensionAdjustRate({ startAge: start, birth: birth.value || null, year: yr }) : null;
+    pRate.textContent = !adj ? '' : `${adj.startAge}歳から受け取ると${rateText(adj.rate)}`
+      + (base65 ? `（年${man(Math.round(base65 * 10_000 * (1 + adj.rate)))}万円）` : '')
+      + (adj.startAge !== start ? `。選べるのは${timing.earliestAge}〜${timing.latestAge}歳です` : '');
+    pTable.replaceChildren(base65
+      ? h('details', { class: 'plan-bands' }, h('summary', null, '受け取り始める年齢ごとに比べる'),
+        h('p', { class: 'muted' }, '65歳時点の見込額から計算した額面です（税・社会保険料、物価、加給年金・在職老齢年金は入れていません）。受け取った総額を1年ごとに足して、65歳開始と並ぶ年齢を出しています。'),
+        pensionTimingTable({ base65: base65 * 10_000, birth: birth.value || null, year: thisYear, current: adj?.startAge }))
+      : h('span'));
+  };
+  for (const el of [pension, pStart, birth]) el.addEventListener('input', syncPension);
+  syncPension();
   const spouse = h('input', { type: 'checkbox', checked: !!p.spouseDeduction });
   const deps = h('input', { type: 'number', inputmode: 'numeric', min: 0, max: 9, value: p.dependents || 0 });
 
@@ -222,8 +261,11 @@ function openPerson(app, existing) {
     INCOME_KINDS.map(k => field(`${k.label}：${k.amountLabel}`, incomeSel[k.key],
       k.key === 'sideMisc' ? '区分は仮です。個人事業と分けて入れてください' : k.key === 'salarySide' ? '副業の給与の社会保険は概算に入れません（詳細ツールで準備中）' : null)),
     field('退職する年齢', retire, `働く収入は、この年齢になる年から0にします。既定は${DEFAULTS.retireAge}歳（会社の65歳までの雇用確保措置にあわせた目安）`),
-    field('年金の見込額（年額・額面・万円）', pension, 'ねんきん定期便・ねんきんネットの見込額。わからなければ空欄（0円で計算します）'),
-    field('年金を受け取り始める年齢', pStart, '既定は65歳。今受け取っているなら今の年齢以下にすると今年から入ります'),
+    field('年金の見込額（65歳時点・年額・額面・万円）', pension, 'ねんきん定期便・ねんきんネットの65歳から受け取る場合の見込額。すでに受け取っている人は、開始年齢を65歳にして今の受取額を入れてください。わからなければ空欄（0円で計算します）'),
+    field('年金を受け取り始める年齢', pStart, timing
+      ? `既定は${timing.baseAge}歳。${timing.earliestAge}〜${timing.latestAge}歳で選べ、早めると1か月${pct(timing.earlyRatePerMonth)}減、遅らせると1か月${pct(timing.lateRatePerMonth)}増を自動でかけます`
+      : `既定は${DEFAULTS.pensionStartAge}歳`),
+    pRate, pTable,
     h('h3', { class: 'plan-sub-h' }, '天引きの計算に使うもの（任意）'),
     field('会社の健康保険の都道府県（協会けんぽ）', pref, '会社の給与がある人だけ使います'),
     h('label', { class: 'field field-check' }, spouse, h('span', null, '配偶者控除を受ける（配偶者の収入が少ない）')),
@@ -247,7 +289,7 @@ function openPerson(app, existing) {
         if (!isChild) Object.assign(next, {
           retireAge: num(retire, 40, 90),
           incomes: Object.fromEntries(INCOME_KINDS.map(k => [k.key, incomeSel[k.key].value || null])),
-          pension: { perYear: penMan == null ? null : penMan * 10_000, startAge: num(pStart, 0, 75) },
+          pension: { perYear: penMan == null ? null : penMan * 10_000, startAge: num(pStart, timing?.earliestAge ?? 60, timing?.latestAge ?? 75) },
           prefecture: pref.value || null, spouseDeduction: spouse.checked, dependents: num(deps, 0, 9) ?? 0,
         });
         lp.people = existing ? lp.people.map(x => (x.id === p.id ? next : x)) : [...lp.people, next];
@@ -315,24 +357,30 @@ function dataCard(app, plan) {
 }
 
 // ───── 前提と根拠（概算ページでは要点だけ。出典・適用年の一覧は詳細ページ） ─────
-const ESTIMATE_RULES = [
-  '税金・社会保険料は、令和8年分（2026年）の制度のまま将来も続くとして概算しています。',
-  `社会保険料は主業の給与だけにかけます（協会けんぽ・厚生年金・雇用保険の本人負担）。都道府県を選ばないときは、協会けんぽの47都道府県の料率の単純平均（${KENPO_STANDARD_RATE}%）で計算します。`,
+const estimateRules = P => {
+  const { ages, nationalPension, pensionTiming: tm } = P.items;
+  const latest = paramsFor(LATEST_PARAM_YEAR);
+  return [
+  `税金・社会保険料は、年ごとの前提（年版）で計算しています。${LATEST_PARAM_YEAR}年より先の年は、${latest.label}${latest.status === 'draft' ? '（下書き・未確定の値を含む）' : ''}の制度のまま続くとし、決まっている改正（基礎控除の令和10年分以後・厚生年金の標準報酬の上限・復興特別所得税の期間など）だけ反映しています。`,
+  `社会保険料は主業の給与だけにかけます（協会けんぽ・厚生年金・雇用保険の本人負担）。都道府県を選ばないときは、協会けんぽの47都道府県の料率の単純平均（${P.kenpoStandardRate}%）で計算します。`,
   '所得税・住民税は、給与・個人事業・副業を合算して計算し、収入源ごとの所得の割合で分けて表示しています。',
   '住民税は同じ年の天引きとして概算しています。実際は前年の所得をもとに翌年に課税されます。',
-  `主業の給与がない人は、国民健康保険（標準前提）と国民年金（月${NATIONAL_PENSION.monthly.toLocaleString('ja-JP')}円・20〜59歳）を自動で概算し、支出に入れています。国保は自治体で違うため、控えめ（高め）に置いた値です。`,
-  '年金は額面で入れ、税・社会保険料はまとめて「税・社会保険料（概算）」として引いています。将来想定の概算です。',
+  `主業の給与がない人は、国民健康保険（標準前提）と国民年金（${P.year}年は月${(nationalPension?.monthly ?? 0).toLocaleString('ja-JP')}円・${ages?.nationalPension?.from}〜${ages?.nationalPension?.to}歳）を自動で概算し、支出に入れています。国保は自治体で違うため、控えめ（高め）に置いた値です。`,
+  tm ? `年金は65歳時点の見込額（額面）で入れ、受け取り始める年齢から増減率を自動でかけます（早めると1か月${pct(tm.earlyRatePerMonth)}減、遅らせると1か月${pct(tm.lateRatePerMonth)}増。${tm.earliestAge}〜${tm.latestAge}歳）。税・社会保険料はまとめて「税・社会保険料（概算）」として引いています。将来想定の概算です。`
+    : '年金は額面で入れ、税・社会保険料はまとめて「税・社会保険料（概算）」として引いています。将来想定の概算です。',
   '65歳以上の介護保険料（年金から天引きされる第1号保険料）は、市区町村と所得で大きく違うため、この概算には入れていません。65歳以上の年の天引きは実際より小さめに出ます。',
   '教育費は入っていません。子どもの入学の年は自動で表に出しますが、費用は出来事として足してください。',
   '個人事業・副業は利益（売上−経費）で入れます。個人事業と「副業（雑所得・仮）」の区分は仮です。',
-];
+  ];
+};
 
 function bandList(title, bands) {
   return h('div', null, h('p', { class: 'plan-band-h' }, title),
     h('ul', { class: 'plan-band-list' }, bands.map(b => h('li', null, `${b.label} → ${man(b.rep)}万円`))));
 }
 
-function assumptionsCard() {
+function assumptionsCard(app) {
+  const P = paramsFor(Number(app.today.slice(0, 4)));
   return h('section', { class: 'list-card plan-assume' },
     h('div', { class: 'list-head' }, h('h2', null, '前提と根拠'), h('span', { class: 'list-head-sub' }, `${LIFEPLAN_META.asOf}時点`)),
     h('dl', { class: 'assume-list' }, ASSUMPTIONS.map(a => [
@@ -343,8 +391,8 @@ function assumptionsCard() {
         a.sources.map(s => h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', class: 'muted' }, s.label))),
     ])),
     h('div', { class: 'form-card' },
-      h('h3', { class: 'plan-sub-h' }, `税金・社会保険料の概算（${DEDUCTION_META.asOf}時点の制度）`),
-      h('ul', { class: 'plan-rules' }, ESTIMATE_RULES.map(r => h('li', null, r))),
+      h('h3', { class: 'plan-sub-h' }, `税金・社会保険料の概算（今年は${P.label}・${P.asOf}時点）`),
+      h('ul', { class: 'plan-rules' }, estimateRules(P).map(r => h('li', null, r))),
       h('details', { class: 'plan-bands' }, h('summary', null, '帯（幅）の代表値'),
         h('p', { class: 'muted' }, '幅で選んだ金額は、次の代表値で計算しています。'),
         bandList('主業の給与（額面）', SALARY_BANDS),
