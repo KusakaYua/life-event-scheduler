@@ -71,13 +71,15 @@ a { color: var(--c-green); }
 
 /* ── ボタン ── */
 .icon-btn { border: 0; background: none; width: var(--row-h); height: var(--row-h); font-size: 20px; cursor: pointer; color: var(--c-text); }
-.btn-primary, .btn-ghost, .btn-danger, .btn-mini {
+.btn-primary, .btn-ghost, .btn-danger, .btn-danger-fill, .btn-mini {
   min-height: var(--row-h); padding: 0 var(--sp-3); border-radius: var(--radius); cursor: pointer; font-weight: 700;
 }
 .btn-primary { background: var(--c-green); color: #fff; border: 1px solid var(--c-green); }
 .btn-primary:disabled { opacity: .4; cursor: not-allowed; }
 .btn-ghost { background: var(--c-bg); color: var(--c-green); border: 1px solid var(--c-green); }
 .btn-danger { background: var(--c-bg); color: var(--c-danger); border: 1px solid var(--c-danger); }
+.btn-danger-fill { background: var(--c-danger); color: #fff; border: 1px solid var(--c-danger); }
+.wipe-list { margin: 0; padding-left: 1.4em; }
 .btn-mini { min-height: 32px; padding: 0 var(--sp-2); font-size: var(--fs-sub); font-weight: 400; background: var(--c-bg); color: var(--c-muted); border: 1px solid var(--c-line); }
 .btn-mini[data-armed="1"], .btn-danger[data-armed="1"], .btn-ghost[data-armed="1"] { color: #fff; background: var(--c-danger); border-color: var(--c-danger); }
 .btn-block { width: 100%; }
