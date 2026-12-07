@@ -69,7 +69,7 @@ export const TEMPLATES = [
   },
   {
     id: 'resident-tax-notice-employee', title: '住民税の決定通知を受け取る', kind: 'deadline', tag: 'お知らせ',
-    when: { work: 'employee', furusato: false }, editable: true,
+    when: { work: 'employee', furusato: [false, null] }, editable: true, // ふるさと納税を「まだ答えていない」人にも出す
     schedule: { type: 'fixed', dates: [{ m: 6, d: null }] },
     notifyDaysBefore: [0],
     todo: '5〜6月に勤務先から配られる。6月から翌5月までの給与天引き額を確認する',

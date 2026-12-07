@@ -9,7 +9,7 @@ import {
   DIAGNOSIS_INCOME_TO_BAND, REPLACED_BY_ESTIMATE,
 } from '../app/data/lifeplan.js';
 import { TEMPLATES } from '../app/data/templates.js';
-import { QUESTIONS } from '../app/data/diagnosis.js';
+import { ALL_QUESTIONS as QUESTIONS } from '../app/data/diagnosis.js';
 import { defaultProfile } from '../app/js/state.js';
 
 const profile = over => ({ ...defaultProfile(), done: true, ...over });
