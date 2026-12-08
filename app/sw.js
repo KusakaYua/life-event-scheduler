@@ -2,7 +2,7 @@
 // ファイルを変えたら CACHE の版を上げる（古いキャッシュを消すため）。
 // 方針：同じオリジンのファイルは「ネット優先・失敗したらキャッシュ」。更新がすぐ反映されることを優先した。
 
-const CACHE = 'okane-no-shitsuji-v15';
+const CACHE = 'okane-no-shitsuji-v16';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './favicon.ico', './icons/favicon-16.png', './icons/favicon-32.png', './icons/favicon-48.png', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',

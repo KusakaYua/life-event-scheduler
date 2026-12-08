@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  matches, occursInYear, firstYearOnOrAfter, occurrencesForYear, nextUp, upcoming, overdue,
+  matches, occursInYear, firstYearOnOrAfter, occurrencesForYear, nextUp, upcoming, overdue, validNotify,
   monthSummary, noticeDates, noticeRule, pendingNotices, dueIso, startIso,
   holidayDataCovers, needsHolidayWarning,
 } from '../app/js/schedule.js';
@@ -312,4 +312,29 @@ test('項目（items）：選んだテンプレートと自分の項目だけが
   const occ = occurrencesForYear(2027, { profile: profile({}), items, thisYear: 2026 });
   assert.deepEqual(occ.map(o => o.key), ['cu-1@2027#0', 'car-tax@2027#0']);
   assert.equal(find(occ, 'car-tax').amount, 30500);
+});
+
+test('スイッチ Off（hidden）の項目は出ない。入れた値は残る', () => {
+  const items = [{ id: 'car-tax', templateId: 'car-tax', amount: 30500, hidden: true }, { id: 'cu-1', templateId: null, title: 'x', freq: 'yearly', month: 3, hidden: true }];
+  assert.deepEqual(occurrencesForYear(2026, { profile: profile({}), items, thisYear: 2026 }), []);
+  const on = occurrencesForYear(2026, { profile: profile({}), items: [{ ...items[0], hidden: false }], thisYear: 2026 });
+  assert.equal(on[0].amount, 30500);
+});
+
+test('お知らせのタイミング：項目ごとに選べる（テンプレート・自分の項目・出来事型）。空なら「お知らせしない」', () => {
+  const c = { profile: profile({ eventDates: { move: '2027-03-20', jobchange: null } }), thisYear: 2026 };
+  const car = occurrencesForYear(2026, { ...c, items: [{ id: 'car-tax', templateId: 'car-tax', notify: [3, 30, 3] }] })[0];
+  assert.deepEqual(car.notifyDaysBefore, [30, 3]);
+  assert.deepEqual(noticeDates(car).map(n => n.date), ['2026-05-02', '2026-05-29']); // 5/31 が日曜のため期限は 6/1
+  const def = occurrencesForYear(2026, { ...c, items: [{ id: 'car-tax', templateId: 'car-tax' }] })[0];
+  assert.deepEqual(def.notifyDaysBefore, TEMPLATES.find(t => t.id === 'car-tax').notifyDaysBefore ?? NOTIFY_PRESETS.payment.daysBefore); // 何も選んでいなければテンプレートの既定
+  const cu = occurrencesForYear(2026, { ...c, items: [{ id: 'cu-1', templateId: null, title: 'x', freq: 'yearly', month: 3, day: 10, preset: 'standard', notify: [14] }] })[0];
+  assert.deepEqual(cu.notifyDaysBefore, [14]);
+  const mv = occurrencesForYear(2027, { ...c, items: [{ id: 'move-in-notice', templateId: 'move-in-notice', notify: [1] }] })[0];
+  assert.deepEqual(mv.notifyDaysBefore, [1]);
+  assert.match(noticeRule(mv), /期限の1日前/);
+  const none = occurrencesForYear(2026, { ...c, items: [{ id: 'car-tax', templateId: 'car-tax', notify: [] }] })[0];
+  assert.equal(noticeRule(none), 'お知らせしない');
+  assert.equal(validNotify('x'), null);
+  assert.equal(validNotify([1.5]), null);
 });

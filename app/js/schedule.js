@@ -16,6 +16,14 @@ export function needsHolidayWarning(occs, year, range = HOLIDAY_YEARS) {
   return !holidayDataCovers(year, range) && occs.some(o => o.rollable && o.y === year);
 }
 
+// お知らせのタイミングとして選べる日数（期限の何日前。0 = 当日）。項目ごとに何個でも選べる
+export const NOTIFY_OPTIONS = [60, 30, 14, 7, 3, 1, 0];
+// 利用者が選んだお知らせ（item.notify）。形が合わなければ null（＝テンプレート・種類の既定を使う）。空の配列は「お知らせなし」
+export function validNotify(v) {
+  if (!Array.isArray(v) || !v.every(n => Number.isInteger(n) && n >= 0 && n <= 365)) return null;
+  return [...new Set(v)].sort((a, b) => b - a);
+}
+
 // 利用者が選べる周期（年）。免許の3年/5年、保険の長期契約などに対応する
 export const EVERY_OPTIONS = [1, 2, 3, 4, 5, 10];
 
@@ -75,7 +83,8 @@ function expandTemplate(t, s, year, ctx) {
     itemId: t.id, origin: 'template',
     title: tTitle, todo: s.todo ?? t.todo, tip: t.tip, kind: t.kind,
     tag: t.tag || NOTIFY_PRESETS[t.kind].label,
-    notifyDaysBefore: t.notifyDaysBefore || NOTIFY_PRESETS[t.kind].daysBefore,
+    notifyDaysBefore: validNotify(s.notify) ?? t.notifyDaysBefore ?? NOTIFY_PRESETS[t.kind].daysBefore,
+    notifyCustom: validNotify(s.notify) != null,
     amount: s.amount ?? null, sources: t.sources || [], applicableOnly: !!t.applicableOnly,
     contractBased: !!t.contractBased, rollable: !!t.roll, scheduleType: sch.type, review: t.review,
   };
@@ -117,7 +126,7 @@ function expandTemplate(t, s, year, ctx) {
     if (p.y !== year) return [];
     // 出来事の後に期限が来る手続きは「出来事の日（発生直後）＋期限の3日前」に知らせる（SPEC 手続型）
     const gap = daysBetween(ev, dueIso);
-    const notify = gap > 0 && !t.notifyDaysBefore
+    const notify = gap > 0 && !t.notifyDaysBefore && !base.notifyCustom
       ? [...new Set([gap, PROCEDURE_BEFORE_DUE])].filter(n => n <= gap).sort((a, b) => b - a)
       : base.notifyDaysBefore;
     return [occurrence({ ...base, key, seriesId: key, y: p.y, m: p.m, d: p.d, eventDate: ev, notifyDaysBefore: notify })];
@@ -133,7 +142,7 @@ function expandCustom(c, year) {
   return [occurrence({
     itemId: c.id, origin: 'custom', key: `${c.id}@${year}#0`, seriesId: `${c.id}#0`,
     title: c.title, todo: c.todo || '', kind: 'custom', tag: '自分',
-    notifyDaysBefore: preset.daysBefore, amount: c.amount ?? null,
+    notifyDaysBefore: validNotify(c.notify) ?? preset.daysBefore, notifyCustom: validNotify(c.notify) != null, amount: c.amount ?? null,
     y: year, m: c.month, d: c.day == null ? null : clampDay(year, c.month, c.day),
     every: freq === 'once' ? null : freq === 'biennial' ? 2 : 1, scheduleType: 'custom',
   })];
@@ -152,9 +161,10 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // ───── 項目（state.items）─────
 // 一覧に出るのは、利用者が足した項目だけ（Issue #21）。形は1つ：
-//   テンプレートから選んだ項目 { id: テンプレートのID, templateId, …利用者が変えた値（amount, todo, dates, month, day, every, baseYear）}
+//   テンプレートから選んだ項目 { id: テンプレートのID, templateId, …利用者が変えた値（amount, todo, dates, month, day, every, baseYear, notify）}
 //     名前・種類・日付の決まり・出典は templateId からテンプレートをたどる（制度の更新がそのまま届くように、写さない）
-//   自分で書いた項目       { id, templateId: null, title, todo, freq, month, day, year, preset, amount }
+//   自分で書いた項目       { id, templateId: null, title, todo, freq, month, day, year, preset, amount, notify }
+//   どちらも hidden: true でスイッチ Off（一覧・お知らせから外すが、入れた値は残す）。notify はお知らせの日数（期限の何日前）
 // テンプレートの項目の id をテンプレートのIDと同じにしているのは、チェック（checks）のキーを v1 から変えないため
 
 // v1 の形（診断の答え × テンプレートの when ＋ settings ＋ customs）から項目の一覧を作る。
@@ -179,6 +189,7 @@ export function occurrencesForYear(year, ctx) {
   const out = [];
   const byId = new Map((ctx.templates || TEMPLATES).map(t => [t.id, t]));
   for (const it of itemsOf(ctx)) {
+    if (it.hidden) continue; // スイッチを Off にした項目（入れた値は残してある）
     if (!it.templateId) { out.push(...expandCustom(it, year)); continue; }
     const t = byId.get(it.templateId);
     if (t) out.push(...expandTemplate(t, it, year, ctx)); // テンプレートが廃止されていたら出さない
@@ -268,7 +279,8 @@ export function pendingNotices(occs, checks, today) {
 // 通知のきまりを文章にする（画面の表示と計算の基準をそろえるため、ここで一緒に作る）
 export function noticeRule(o) {
   const parts = o.notifyDaysBefore.map(n => (n === 0 ? '当日' : `${n}日前`));
-  if (o.eventDate && o.kind === 'procedure' && daysBetween(o.eventDate, dueIso(o)) > 0 && o.notifyDaysBefore.length > 1) {
+  if (!o.notifyDaysBefore.length) return 'お知らせしない';
+  if (o.eventDate && o.kind === 'procedure' && !o.notifyCustom && daysBetween(o.eventDate, dueIso(o)) > 0 && o.notifyDaysBefore.length > 1) {
     return `出来事の日と、期限の${PROCEDURE_BEFORE_DUE}日前`;
   }
   if (!o.m) return '日付が決まると計算します';
