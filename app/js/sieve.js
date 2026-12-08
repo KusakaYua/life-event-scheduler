@@ -111,9 +111,9 @@ function label(name, amount) {
   const g = s('g', { opacity: 0 });
   const line = s('polyline', { fill: 'none', stroke: '#9A9A9A', 'stroke-width': 1.2 });
   const box = s('g', null,
-    s('rect', { x: LABEL_X, y: 0, width: LABEL_W, height: 38, rx: 5, fill: '#F5F5F2', stroke: '#BDBDBD' }),
-    s('text', { x: LABEL_X + 8, y: 14, 'font-size': 10, fill: '#6B6B6B' }, name),
-    s('text', { x: LABEL_X + 8, y: 31, 'font-size': 14, 'font-weight': 700, fill: '#333333' }, amount));
+    s('rect', { x: LABEL_X, y: 0, width: LABEL_W, height: 38, fill: '#FFFFFF', stroke: '#767676' }),
+    s('text', { x: LABEL_X + 8, y: 14, 'font-size': 11, fill: '#595959' }, name),
+    s('text', { x: LABEL_X + 8, y: 31, 'font-size': 14, 'font-weight': 700, fill: '#1A1A1C' }, amount));
   const dot = s('circle', { r: 2.2, fill: '#9A9A9A' });
   g.append(line, dot, box);
   return {
