@@ -113,16 +113,24 @@ a { color: var(--c-green); }
 .big-num { font-size: var(--fs-num); font-weight: 700; }
 .notice-late { font-size: var(--fs-sub); color: var(--c-danger); }
 /* お知らせ（未チェックなど）：金の枠＋ごく薄い金の地（試作の .warn） */
+.notice-link { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: var(--row-h); padding: 0 var(--sp-3); border: 1px solid var(--c-border); background: var(--c-bg); color: var(--c-text); font-size: var(--fs-title); text-align: left; cursor: pointer; }
+.notice-link:hover { background: var(--c-hover); }
+.notice-link-val { color: var(--c-green); font-weight: 700; white-space: nowrap; }
 .notice-warn { background: var(--c-soft); border: 1px solid var(--c-gold); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-title); }
 
 /* ── ホーム（試作：〇月の支払い・手続き → 年間の棒グラフ → タイムライン） ── */
 .sec-h { font-size: var(--fs-h); font-weight: 700; padding-left: var(--sp-2); border-left: 4px solid var(--c-green); line-height: 1.4; margin-bottom: var(--sp-2); }
 .page-h { font-size: 18px; font-weight: 700; }
-.hero { display: grid; gap: 2px; width: 100%; padding: var(--sp-3); border: 2px solid var(--c-green); background: var(--c-bg); text-align: left; cursor: pointer; color: var(--c-text); }
+.hero { display: grid; gap: 2px; width: 100%; padding: var(--sp-3); border: 2px solid var(--c-gold); background: var(--c-bg); text-align: left; cursor: pointer; color: var(--c-text); }
 .hero:hover { background: var(--c-hover); }
 .hero-lbl { font-size: var(--fs-title); color: var(--c-muted); }
 .hero-num { font-size: 32px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; min-height: 1.2em; }
 .hero-sub { font-size: var(--fs-title); }
+/* 次の支払い：合計より1段小さく。区切り線で合計と分ける */
+.hero-next { display: grid; gap: 0; margin: var(--sp-2) 0 var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--c-line); }
+.hero-next-lbl { font-size: var(--fs-sub); color: var(--c-muted); font-weight: 700; }
+.hero-next-title { font-size: var(--fs-num); font-weight: 700; line-height: 1.4; }
+.hero-next-sub { font-size: var(--fs-title); color: var(--c-green); font-weight: 700; }
 .tl-card { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-line); }
 .tl { list-style: none; margin: 0 0 0 var(--sp-2); padding: 0 0 0 var(--sp-3); border-left: 2px solid var(--c-line); }
 .tl li { position: relative; }
@@ -184,8 +192,8 @@ a { color: var(--c-green); }
 .chart-col:hover { background: var(--c-hover); }
 .chart-col + .chart-col::before { content: ""; position: absolute; left: 0; bottom: 6px; height: 16px; border-left: 1px solid var(--c-line); }
 .bar-area { display: flex; align-items: flex-end; justify-content: center; padding: 0 3px; border-bottom: 1px solid var(--c-border); }
-.bar { display: block; width: 100%; max-width: 16px; background: #d8d2c0; } /* 選んでいない月は金をくすませた色（試作） */
-.bar.is-empty { background: #b3b3b3; }
+.bar { display: block; width: 100%; max-width: 16px; background: #dcc27f; } /* 選んでいない月は淡い黄色（#13 以前の色） */
+.bar.is-empty { background: #b5b5b5; }
 .chart-col.is-on .bar { background: var(--c-gold); }
 .chart-label { align-self: center; justify-self: center; display: grid; place-items: center; min-width: 22px; height: 22px; font-size: var(--fs-sub); color: var(--c-text); }
 .chart-col.is-on .chart-label { background: var(--c-green); color: #fff; font-weight: 700; }
@@ -319,3 +327,6 @@ textarea { resize: vertical; }
 .card-check .q legend { margin-bottom: var(--sp-1); }
 .check-follow { display: grid; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px dashed var(--c-line); }
 .btn-text { justify-self: end; min-height: 40px; padding: 0 var(--sp-2); border: 0; background: none; color: var(--c-green); font-size: var(--fs-title); text-decoration: underline; cursor: pointer; }
+/* シートの中の定期払いの確認：シートの見出しと重なるので、枠と見出しを省く */
+.sheet .card-check { border: 0; padding: 0; }
+.sheet .card-check .eyebrow { visibility: hidden; }
