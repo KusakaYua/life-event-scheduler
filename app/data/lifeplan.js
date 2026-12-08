@@ -1,4 +1,4 @@
-// 簡易ライフプラン表の前提（データ）。集計の式は js/lifeplan.js、天引き（税・社会保険料）の値は data/deduction-params.js。
+// 簡易ライフプラン表の前提（データ）。集計の式は js/lifeplan.js、天引き（税・社会保険料）・年金の増減率の値は data/params/（年版）。
 // ここは「年度・判断で変わる値」のうち、物価・賃金などの見通しと、入力の帯（幅）だけ。
 // 画面にはこの値・根拠・出典をそのまま出す（前提の可視化）。値を変えたら asOf と根拠も直す。
 //
@@ -7,6 +7,8 @@
 //   - 一次情報で確かめられた値だけを「出典」に書く。置いた値（判断）は「置き方」として理由を書く
 //   - 迷ったら利用者に不利にならない側（収入は少なめ・支出は多めになる側）に置く
 //   - 前提の細かい調整・複数シナリオは有料側（いまは「準備中」）。無料版は固定値
+
+import { paramsFor, LATEST_PARAM_YEAR } from './params/index.js';
 
 const src = (label, url) => ({ label, url });
 
@@ -42,7 +44,7 @@ export const ASSUMPTIONS = [
   {
     key: 'pensionGrowth', label: '年金額の伸び', rate: 0,
     appliesTo: '入力した年金の見込額',
-    basis: '入力した額のまま増やさない（物価が上がっても年金は同じ額＝控えめな置き方）。ねんきん定期便の見込額（額面）を入れる前提',
+    basis: '入力した額のまま増やさない（物価が上がっても年金は同じ額＝控えめな置き方）。ねんきん定期便の65歳時点の見込額（額面）を入れる前提。受給開始年齢による増減（繰上げ・繰下げ）は別に自動で計算する',
     sources: [],
     review: 'unverified', // 置いた値
   },
@@ -113,7 +115,8 @@ export const SAVINGS_BANDS = [ // 今の貯蓄（預貯金。すぐ使えるお�
 
 export const DEFAULTS = {
   retireAge: 65,        // 退職する年齢（利用者が直せる）。高年齢者雇用確保措置は65歳まで（定年65歳の義務ではない）
-  pensionStartAge: 65,  // 年金を受け取り始める年齢（利用者が直せる。繰上げ・繰下げで変わる。ねんきん定期便で確認）
+  // 年金を受け取り始める年齢の既定（利用者が直せる）。増減のない年齢＝年版の pensionTiming.baseAge（65歳）
+  pensionStartAge: paramsFor(LATEST_PARAM_YEAR).items.pensionTiming.baseAge,
 };
 
 export const RETIRE_SOURCE = src('厚生労働省 高年齢者雇用安定法の改正（65歳までの雇用確保措置）', 'https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/koyou/koureisha/topics/tp120903-1.html');

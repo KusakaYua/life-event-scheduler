@@ -1,36 +1,31 @@
-// 天引き概算の処理（js/deduction.js）の検算。期待値は手計算（式をコメントに書く）。前提（data/deduction-params.js）を変えたら期待値も直す。
+// 天引き概算の処理（js/deduction.js）の検算。期待値は手計算（式をコメントに書く）。前提は data/params/ の年版（ここは主に凍結済みの2026年版で検算する）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   salaryDeduction, pensionDeduction, basicDeduction, incomeTaxOn, employeeSocialInsurance, nhiPremium,
-  nationalPensionPremium, allocate, estimateDeductions, kenpoRate,
+  nationalPensionPremium, allocate, estimateDeductions, kenpoRate, surtaxRate,
 } from '../app/js/deduction.js';
-import { DEDUCTION_PARAMS, KENPO_RATES, KENPO_STANDARD_RATE, PREFECTURES } from '../app/data/deduction-params.js';
+import { paramsFor } from '../app/data/params/index.js';
 
-test('前提：どの値にも適用年と確認の状態があり、出典は https', () => {
-  for (const p of DEDUCTION_PARAMS) {
-    assert.ok(p.label && p.years, p.label);
-    assert.ok(['ok', 'unverified'].includes(p.review), p.label);
-    if (p.source) assert.match(p.source.url, /^https:\/\//, p.label);
-    if (p.review === 'unverified') assert.ok(p.note, `${p.label} は未照合の理由を書く`);
-  }
-  assert.equal(PREFECTURES.length, 47);
-  assert.equal(KENPO_STANDARD_RATE, 9.87); // 47都道府県の単純平均 9.8717… → 9.87
-  assert.equal(kenpoRate('東京'), 0.0985);
-  assert.equal(kenpoRate(null), 0.0987);
-  assert.equal(kenpoRate('どこか'), 0.0987);
-  assert.equal(KENPO_RATES['佐賀'], 10.55);
+test('協会けんぽ：47都道府県と標準前提（2026年版）', () => {
+  const P = paramsFor(2026);
+  assert.equal(P.prefectures.length, 47);
+  assert.equal(P.kenpoStandardRate, 9.87); // 47都道府県の単純平均 9.8717… → 9.87
+  assert.equal(kenpoRate('東京', 2026), 0.0985);
+  assert.equal(kenpoRate(null, 2026), 0.0987);
+  assert.equal(kenpoRate('どこか', 2026), 0.0987);
+  assert.equal(P.items.health.rates['佐賀'], 10.55);
 });
 
 test('給与所得控除（令和8年分）：表の境目と、収入を超えないこと', () => {
-  assert.equal(salaryDeduction(0), 0);
-  assert.equal(salaryDeduction(500_000), 500_000);       // 最低保障74万円より少ない収入は、収入まで
-  assert.equal(salaryDeduction(2_200_000), 740_000);
-  assert.equal(salaryDeduction(2_200_001), 740_000);     // 2,200,001×30%＋8万 = 740,000.3 → 740,000
-  assert.equal(salaryDeduction(3_600_000), 1_160_000);   // 30%＋8万
-  assert.equal(salaryDeduction(4_500_000), 1_340_000);   // 20%＋44万
-  assert.equal(salaryDeduction(8_500_000), 1_950_000);   // 10%＋110万
-  assert.equal(salaryDeduction(10_000_000), 1_950_000);  // 上限
+  assert.equal(salaryDeduction(0, 2026), 0);
+  assert.equal(salaryDeduction(500_000, 2026), 500_000);       // 最低保障74万円より少ない収入は、収入まで
+  assert.equal(salaryDeduction(2_200_000, 2026), 740_000);
+  assert.equal(salaryDeduction(2_200_001, 2026), 740_000);     // 2,200,001×30%＋8万 = 740,000.3 → 740,000
+  assert.equal(salaryDeduction(3_600_000, 2026), 1_160_000);   // 30%＋8万
+  assert.equal(salaryDeduction(4_500_000, 2026), 1_340_000);   // 20%＋44万
+  assert.equal(salaryDeduction(8_500_000, 2026), 1_950_000);   // 10%＋110万
+  assert.equal(salaryDeduction(10_000_000, 2026), 1_950_000);  // 上限
 });
 
 test('基礎控除：令和8・9年分と令和10年分以後で表が変わる', () => {
@@ -45,38 +40,38 @@ test('基礎控除：令和8・9年分と令和10年分以後で表が変わる'
 });
 
 test('所得税：国税庁の計算例（課税所得700万円 → 974,000円＋復興特別所得税20,454円）', () => {
-  assert.equal(incomeTaxOn(7_000_000), 994_400); // 994,454 の百円未満切り捨て
-  assert.equal(incomeTaxOn(0), 0);
-  assert.equal(incomeTaxOn(1_000_000), 51_000);  // 50,000×1.021 = 51,050 → 51,000
+  assert.equal(incomeTaxOn(7_000_000, 2026), 994_400); // 994,454 の百円未満切り捨て
+  assert.equal(incomeTaxOn(0, 2026), 0);
+  assert.equal(incomeTaxOn(1_000_000, 2026), 51_000);  // 50,000×1.021 = 51,050 → 51,000
 });
 
 test('公的年金等控除：国税庁の計算例（65歳以上・収入350万円 → 所得235万円）', () => {
-  assert.equal(3_500_000 - pensionDeduction(3_500_000, 70), 2_350_000);
-  assert.equal(pensionDeduction(2_000_000, 70), 1_100_000);
-  assert.equal(pensionDeduction(1_000_000, 70), 1_000_000); // 収入を超えない
-  assert.equal(pensionDeduction(1_000_000, 62), 600_000);   // 65歳未満の最低額
+  assert.equal(3_500_000 - pensionDeduction(3_500_000, 70, 2026), 2_350_000);
+  assert.equal(pensionDeduction(2_000_000, 70, 2026), 1_100_000);
+  assert.equal(pensionDeduction(1_000_000, 70, 2026), 1_000_000); // 収入を超えない
+  assert.equal(pensionDeduction(1_000_000, 62, 2026), 600_000);   // 65歳未満の最低額
 });
 
 test('社会保険料（主業の給与・本人負担）：都道府県・介護・厚生年金の上限', () => {
   // 東京・35歳・450万円：健保 450万×9.85%÷2 = 221,625 / 支援金 450万×0.23%÷2 = 5,175 / 厚年 450万×18.3%÷2 = 411,750 / 雇用 450万×0.5% = 22,500
-  assert.deepEqual(employeeSocialInsurance({ gross: 4_500_000, age: 35, prefecture: '東京' }),
+  assert.deepEqual(employeeSocialInsurance({ gross: 4_500_000, age: 35, prefecture: '東京', year: 2026 }),
     { health: 221_625, care: 0, childSupport: 5_175, pension: 411_750, employment: 22_500, total: 661_050 });
   // 45歳は介護 450万×1.62%÷2 = 36,450
-  assert.equal(employeeSocialInsurance({ gross: 4_500_000, age: 45, prefecture: '東京' }).care, 36_450);
+  assert.equal(employeeSocialInsurance({ gross: 4_500_000, age: 45, prefecture: '東京', year: 2026 }).care, 36_450);
   // 900万円：厚年は月65万円×12 = 780万円まで → 780万×18.3%÷2 = 713,700
-  assert.equal(employeeSocialInsurance({ gross: 9_000_000, age: 35 }).pension, 713_700);
-  assert.equal(employeeSocialInsurance({ gross: 0, age: 35 }).total, 0);
+  assert.equal(employeeSocialInsurance({ gross: 9_000_000, age: 35, year: 2026 }).pension, 713_700);
+  assert.equal(employeeSocialInsurance({ gross: 0, age: 35, year: 2026 }).total, 0);
 });
 
 test('国保（標準前提）・国民年金', () => {
   // 所得400万・45歳：医療等 (400万−43万)×10%＋5万 = 407,000 / 介護 357万×2%＋16,000 = 87,400
-  assert.equal(nhiPremium({ totalIncome: 4_000_000, age: 45 }), 494_400);
-  assert.equal(nhiPremium({ totalIncome: 0, age: 30 }), 50_000);              // 均等割だけ
-  assert.equal(nhiPremium({ totalIncome: 30_000_000, age: 45 }), 920_000 + 170_000); // 上限
-  assert.equal(nationalPensionPremium(20), 215_040);  // 17,920×12
-  assert.equal(nationalPensionPremium(59), 215_040);
-  assert.equal(nationalPensionPremium(60), 0);
-  assert.equal(nationalPensionPremium(19), 0);
+  assert.equal(nhiPremium({ totalIncome: 4_000_000, age: 45, year: 2026 }), 494_400);
+  assert.equal(nhiPremium({ totalIncome: 0, age: 30, year: 2026 }), 50_000);              // 均等割だけ
+  assert.equal(nhiPremium({ totalIncome: 30_000_000, age: 45, year: 2026 }), 920_000 + 170_000); // 上限
+  assert.equal(nationalPensionPremium(20, 2026), 215_040);  // 17,920×12
+  assert.equal(nationalPensionPremium(59, 2026), 215_040);
+  assert.equal(nationalPensionPremium(60, 2026), 0);
+  assert.equal(nationalPensionPremium(19, 2026), 0);
 });
 
 test('按分：合計は分ける前と一致し、端数は小数部の大きい順', () => {

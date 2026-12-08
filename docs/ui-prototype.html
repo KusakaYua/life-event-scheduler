@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>お金の執事 UI試作（ロジックなし）</title>
+<style>
+:root{--gold:#C8A24A;--pale:#F7E08B;--green:#3E4A3D;--darkgreen:#0B3D2E;--ink:#333;--sub:#666;--line:#ddd}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Noto Sans JP",sans-serif;background:#f2f2f2;color:#1A1A1C;font-size:16px;line-height:1.6;letter-spacing:.02em;display:flex;justify-content:center}
+.phone{width:375px;max-width:100vw;min-height:100dvh;background:#fff;position:relative;padding-bottom:76px;box-shadow:0 0 12px rgba(0,0,0,.08);overflow-x:hidden}
+header{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+header .mark{width:26px;height:26px;border-radius:50%;background:var(--pale);border:2px solid var(--darkgreen);position:relative;flex:none}
+header .mark::after{content:"";position:absolute;left:50%;top:6px;transform:translateX(-50%);border-left:5px solid transparent;border-right:5px solid transparent;border-top:9px solid var(--darkgreen)}
+header h1{font-size:17px;font-weight:700}
+.screen{display:none;padding:16px}
+.screen.on{display:block}
+.next{border:2px solid var(--gold);border-radius:0;padding:14px;margin-bottom:14px}
+.next .d{font-size:12px;color:var(--sub)}
+.next .t{font-size:20px;font-weight:700;margin:2px 0}
+.next .a{font-size:15px}
+h2{font-size:16px;font-weight:700;color:#1A1A1C;margin:20px 0 8px;padding-left:8px;border-left:4px solid var(--darkgreen)}
+.tl{border-left:2px solid var(--line);margin-left:8px;padding-left:12px}
+.tl div{margin:12px 0;position:relative;font-size:14px}
+.more{font-size:13px;color:var(--darkgreen);font-weight:700;margin:10px 0}
+#mdList{min-height:52px}
+.tl div::before{content:"";position:absolute;left:-17px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
+.tl .s{color:var(--sub);font-size:11px}
+.warn{background:#FDF3E0;border:1px solid var(--gold);border-radius:0;padding:8px 10px;font-size:12px;margin-bottom:12px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:90px;margin:10px 0 4px}
+.bars i{flex:1;background:#D8D2C0;border-radius:0;display:block}
+.bars i.cur{background:var(--gold)}
+.mlabel{display:flex;gap:3px;font-size:11px;color:#1A1A1C}
+.mlabel span{flex:1;text-align:center}
+.row{display:flex;justify-content:space-between;align-items:center;min-height:48px;border-bottom:1px solid #C6C6C6;font-size:14px;padding:4px 0}
+.row .s{color:var(--sub);font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:11px}
+th,td{border:1px solid var(--line);padding:5px 4px;text-align:right}
+th:first-child,td:first-child{text-align:left;background:#FAFAF5}
+.art{border:1px solid var(--line);border-radius:0;padding:12px;margin-bottom:10px}
+.art .tag{font-size:10px;color:var(--gold);font-weight:700}
+.art .ttl{font-size:15px;font-weight:700;margin:2px 0}
+.art .s{font-size:11px;color:var(--sub)}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:375px;max-width:100vw;background:#fff;border-top:1px solid var(--line);display:flex}
+nav button{flex:1;background:none;border:none;border-top:3px solid transparent;padding:14px 0 16px;font-size:14px;color:#1A1A1C;cursor:pointer;min-height:60px}
+nav button.on{border-top-color:var(--green);color:var(--green);font-weight:700}
+.fab{position:fixed;bottom:88px;right:max(16px, calc(50% - 171px));width:56px;height:56px;border-radius:50%;background:var(--darkgreen);color:#fff;font-size:26px;border:none;cursor:pointer;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+.sheet{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:center;background:rgba(0,0,0,.35)}
+.sheet.on{display:flex}
+.sheet .box{background:#fff;width:375px;max-width:100%;border-radius:0;padding:18px 16px 28px}
+.sheet h3{font-size:14px;margin-bottom:10px}
+.sheet .opt{display:block;width:100%;text-align:left;border:1px solid #767676;background:#fff;border-radius:0;padding:12px;margin-bottom:8px;font-size:14px;cursor:pointer;min-height:48px}
+.note{font-size:11px;color:var(--sub);margin-top:10px}
+.sieve{margin:12px 0}
+.sieve .stage{display:flex;align-items:center;gap:8px;margin:3px 0;flex-wrap:wrap}
+.sieve .bar{height:22px;background:var(--pale);border:1px solid var(--gold);display:block;flex:none;max-width:60%}
+.sieve .cap{font-size:11px;color:var(--sub);white-space:nowrap}
+.sieve .amt{font-size:12px;font-weight:700;white-space:nowrap}
+.sieve .caught{font-size:11px;color:#A33B3B;white-space:nowrap}
+.sieve .final{background:var(--darkgreen)}
+.hero{border:2px solid var(--darkgreen);padding:16px;margin-bottom:16px;cursor:pointer}
+.hero .lbl{font-size:13px;color:var(--sub)}
+.hero .num{font-size:32px;font-weight:800;line-height:1.2}
+.hero .sub{font-size:13px}
+.beakerWrap{display:flex;align-items:flex-end;gap:12px;margin:10px 0}
+.beaker{width:90px;height:130px;border:2px solid #767676;border-top:none;position:relative;background:#fff}
+.beaker .sand{position:absolute;left:0;right:0;bottom:0;height:82%;background:var(--pale);transition:height 1.2s ease}
+.beaker .mark{position:absolute;left:0;width:12px;border-top:1px solid #767676}
+.beakerCap{font-size:12px;color:var(--sub)}
+.pourBtn{display:block;width:100%;min-height:48px;background:var(--darkgreen);color:#fff;border:none;font-size:14px;font-weight:700;cursor:pointer;margin:8px 0 14px}
+.stageRow{opacity:0;transform:translateY(6px);transition:all .5s ease;margin:14px 0}
+.stageRow.show{opacity:1;transform:none}
+.stageRow .line{border-top:2px solid #1A1A1C;position:relative;height:0}
+.stageRow .pile{width:0;height:0;border-left:34px solid transparent;border-right:34px solid transparent;border-bottom:20px solid var(--pale);margin:-20px auto 0}
+.stageRow .lbl{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
+.stageRow .lbl b{font-size:15px}
+.stageRow.final .pile{border-bottom-color:var(--darkgreen)}
+</style>
+</head>
+<body>
+<div class="phone">
+<header><div class="mark"></div><h1>お金の執事</h1></header>
+
+<section class="screen" id="s-home">
+  <h2>通知</h2>
+  <div class="warn"><b>未チェック</b>：固定資産税 第3期（12/10）</div>
+  <div class="row"><span>あと26日：ふるさと納税の申告期限</span><span class="s">12/31</span></div>
+  <div class="row"><span>ワンストップ特例の締切が近づいています</span><span class="s">1/10</span></div>
+  <div class="row"><span>定期払いの確認：車検の月を教えてください</span><span class="s">未回答</span></div>
+  <p class="note">※ UI試作です。通知タブは「知らせる」専用。登録は＋ボタンから。</p>
+</section>
+
+<section class="screen on" id="s-flow">
+  <div class="hero" onclick="openDetail()"><div class="lbl" id="heroLbl">12月の支払い・手続き</div><div class="num" id="heroNum">¥24,000</div><div class="sub" id="heroSub">支払い1件 ＋ 手続き1件 ・ タップで内訳 ›</div></div>
+  <h2>年間の支払いフロー（月を選ぶ）</h2>
+  <div class="bars" id="bars"></div>
+  <div class="mlabel" id="mlabel"></div>
+  <div id="monthDetail" style="display:none">
+    <h2 id="mdTitle"></h2>
+    <div id="mdList"></div>
+  </div>
+  <h2>タイムライン</h2>
+  <div class="tl">
+    <div>5月 自動車税 <span class="s">¥30,500</span></div>
+    <div>6月 固定資産税 第1期 <span class="s">¥24,000</span></div>
+    <div>11月 車検 <span class="s">¥80,000目安</span></div>
+    <div>12月 固定資産税 第3期 <span class="s">¥24,000</span></div>
+  </div>
+  <div class="more">すべて見る（年間リストへ）›</div>
+</section>
+
+<section class="screen" id="s-plan">
+  <h2>手残りの試算</h2>
+  <div class="row"><span>年収（額面）</span><b>¥4,500,000</b></div>
+  <div class="row"><span>社会保険料</span><span>−¥660,000</span></div>
+  <div class="row"><span>所得税・住民税</span><span>−¥290,000</span></div>
+  <div class="row"><span>手残り</span><b>¥3,550,000</b></div>
+  <h2>砂の篩（ふるい）※基準絵</h2>
+  <img src="" alt="篩の基準絵（Issue #14 参照）" alt="篩の基準絵" style="width:100%;max-width:340px;display:block;margin:0 auto">
+  <p class="note">本実装では、この絵がアニメーションします（注ぐ→段ごとに溜まる→数字が出る→最後に消費税を引く）。</p>
+  <h2>資産一覧</h2>
+  <div class="row"><span>普通預金</span><span>¥820,000</span></div>
+  <div class="row"><span>定期預金</span><span>¥300,000</span></div>
+  <div class="row"><span>投資信託</span><span>¥180,000</span></div>
+  <div class="row"><span><b>資産合計</b></span><b>¥1,300,000</b></div>
+  <p class="note">金額は手入力のサンプルです（連携はしない前提）。</p>
+  <p class="note">表と試算は同じタブ内に置く試作です。</p>
+</section>
+
+<section class="screen" id="s-read">
+  <h2>記事</h2>
+  <div class="art"><div class="tag">季節</div><div class="ttl">ふるさと納税、駆け込みの前に確認すること</div><div class="s">出典：総務省（一次情報へのリンクつき）</div></div>
+  <div class="art"><div class="tag">辞書</div><div class="ttl">ワンストップ特例とは</div><div class="s">締切は1月10日。忘れると確定申告が必要になります</div></div>
+  <div class="art"><div class="tag">ニュース風</div><div class="ttl">来年から変わる税金の話</div><div class="s">事実ベースで淡々と</div></div>
+</section>
+
+
+<section class="screen" id="s-detail">
+  <div class="row" onclick="backHome()" style="cursor:pointer"><span>‹ ホームに戻る</span><span></span></div>
+  <h2 id="detailTitle">12月の内訳</h2>
+  <div id="detailList"></div>
+  <p class="note">各行をタップすると、その項目の詳細（通知日・メモ・出典）に進む想定です。</p>
+</section>
+
+<button class="fab" onclick="document.getElementById('sheet').classList.add('on')">＋</button>
+<nav>
+  <button class="on" data-t="s-flow">ホーム</button>
+  <button data-t="s-home">通知</button>
+  <button data-t="s-plan">プラン</button>
+  <button data-t="s-read">読み物</button>
+</nav>
+</div>
+
+<div class="sheet" id="sheet" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="box">
+    <h3>登録する</h3>
+    <button class="opt">テンプレートから選ぶ（自動車税・車検など）</button>
+    <button class="opt">自分で追加する（カスタム）</button>
+    <button class="opt">定期払いの確認に答える</button>
+    <button class="opt" onclick="document.getElementById('sheet').classList.remove('on')">閉じる</button>
+  </div>
+</div>
+<script>
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));
+  document.getElementById(b.dataset.t).classList.add('on');
+});
+</script>
+<script>
+function openDetail(){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));
+  document.getElementById('s-detail').classList.add('on');
+}
+function backHome(){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));
+  document.getElementById('s-flow').classList.add('on');
+}
+</script>
+<script>
+const DATA = {
+ 1:[["自動車保険の更新","¥38,000"]],
+ 2:[["確定申告の開始","手続き"]],
+ 3:[["固定資産税 第4期","¥24,000"]],
+ 4:[["軽自動車税の準備","—"]],
+ 5:[["自動車税","¥30,500"],["固定資産税 第1期","¥24,000"]],
+ 6:[["住民税 第1期","¥52,000"]],
+ 7:[["固定資産税 第2期","¥24,000"]],
+ 8:[],
+ 9:[["国民年金 前納の締切","手続き"]],
+ 10:[["火災保険の更新","¥18,000"]],
+ 11:[["車検","¥80,000目安"]],
+ 12:[["固定資産税 第3期","¥24,000"],["ふるさと納税の申告期限","手続き"]]
+};
+const H = [35,55,25,70,95,40,30,12,28,45,80,60];
+let sel = 12;
+function render(){
+  const bars = document.getElementById('bars'); bars.innerHTML='';
+  const ml = document.getElementById('mlabel'); ml.innerHTML='';
+  for(let m=1;m<=12;m++){
+    const i=document.createElement('i'); i.style.height=H[m-1]+'%';
+    if(m===sel) i.className='cur';
+    i.onclick=()=>{sel=m;render();};
+    bars.appendChild(i);
+    const s=document.createElement('span'); s.innerHTML = m===sel ? '<b>'+m+'</b>' : m;
+    ml.appendChild(s);
+  }
+  const rows = DATA[sel];
+  let total = 0, pays = 0, procs = 0;
+  rows.forEach(r=>{ const m = r[1].match(/¥([\d,]+)/); if(m){ total += parseInt(m[1].replace(/,/g,'')); pays++; } else { procs++; } });
+  document.getElementById('heroLbl').textContent = sel+'月の支払い・手続き';
+  document.getElementById('heroNum').textContent = '¥'+total.toLocaleString();
+  let sub = '支払い'+pays+'件'; if(procs) sub += ' ＋ 手続き'+procs+'件'; sub += ' ・ タップで内訳 ›';
+  document.getElementById('heroSub').textContent = sub;
+  document.getElementById('detailTitle').textContent = sel+'月の内訳';
+  document.getElementById('detailList').innerHTML =
+    (rows.length ? rows.map(r=>'<div class="row"><span>'+r[0]+'</span><span>'+r[1]+' ›</span></div>').join('') : '<div class="row"><span>支払いなし</span><span class="s">—</span></div>')
+    + '<div class="row"><span><b>支払い合計</b></span><b>¥'+total.toLocaleString()+'</b></div>';
+}
+render();
+</script>
+
+<script>
+const STAGES = [
+ ["給与所得控除に引っかかった分","¥640,000", 68],
+ ["社会保険料に引っかかった分","¥660,000", 53],
+ ["基礎控除などで引っかかった分","¥580,000", 40],
+ ["所得税・住民税に引っかかった分","¥290,000", 33],
+ ["手残り（残った器）","¥3,550,000", 33],
+ ["消費税など（支出時に引かれる分）","−¥290,000", 26],
+ ["本当に使える分","¥3,260,000", 26]
+];
+let poured = false;
+function pour(){
+  if(poured) return; poured = true;
+  document.getElementById('beakerSand').style.height = '4%';
+  const box = document.getElementById('stages'); box.innerHTML='';
+  STAGES.forEach((s,i)=>{
+    const d = document.createElement('div');
+    d.className = 'stageRow' + (i>=4 ? ' final' : '');
+    d.innerHTML = '<div class="pile"></div><div class="line"></div><div class="lbl"><span>'+s[0]+'</span><b>'+s[1]+'</b></div>';
+    box.appendChild(d);
+    setTimeout(()=>d.classList.add('show'), 700 + i*800);
+  });
+}
+</script>
+
+<script>
+const STAGES2 = [
+ ["給与所得控除","¥640,000", 30],
+ ["社会保険料","¥660,000", 31],
+ ["基礎控除など","¥580,000", 27],
+ ["所得税・住民税","¥290,000", 14],
+ ["手残り","¥3,550,000", 46],
+ ["消費税など（支出時）","−¥290,000", 12],
+ ["本当に使える分","¥3,260,000", 40]
+];
+let poured2 = false;
+function mound(cx, baseY, w, h, color){
+  return '<path d="M '+(cx-w)+' '+baseY+' Q '+cx+' '+(baseY-h*2)+' '+(cx+w)+' '+baseY+' Z" fill="'+color+'"/>';
+}
+function pour2(){
+  if(poured2) return; poured2 = true;
+  const g = document.getElementById('beakerG');
+  g.style.transform = 'rotate(38deg)';
+  document.getElementById('stream').setAttribute('opacity','0.9');
+  setTimeout(()=>{ document.getElementById('beakerSand').setAttribute('opacity','0.25'); }, 900);
+  setTimeout(()=>{ document.getElementById('stream').setAttribute('opacity','0'); g.style.transform='rotate(0deg)'; }, 1800);
+  const art = document.getElementById('stageArt');
+  const labels = document.getElementById('stageLabels');
+  let y = 150;
+  STAGES2.forEach((s,i)=>{
+    const final = i>=4;
+    const color = final ? '#3E4A3D' : '#E9D48A';
+    const grp = document.createElementNS('http://www.w3.org/2000/svg','g');
+    grp.setAttribute('opacity','0');
+    grp.style.transition = 'opacity .6s ease';
+    grp.innerHTML = mound(150, y, Math.max(26, s[2]*1.6), s[2]*0.62, color)
+      + '<line x1="30" y1="'+y+'" x2="270" y2="'+y+'" stroke="#1A1A1C" stroke-width="2"/>';
+    art.appendChild(grp);
+    const row = document.createElement('div');
+    row.className = 'stageRow' + (final ? ' final' : '');
+    row.innerHTML = '<div class="lbl" style="display:flex;justify-content:space-between;font-size:13px"><span>'+s[0]+'</span><b>'+s[1]+'</b></div>';
+    labels.appendChild(row);
+    setTimeout(()=>{ grp.setAttribute('opacity','1'); row.classList.add('show'); }, 1000 + i*850);
+    y += 40;
+  });
+}
+</script>
+</body>
+</html>
