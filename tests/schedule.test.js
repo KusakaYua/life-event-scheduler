@@ -8,7 +8,7 @@ import {
 import { addDays, addMonths, clampDay, daysBetween, nextBusinessDay, weekday } from '../app/js/dates.js';
 import { TEMPLATES, NOTIFY_PRESETS } from '../app/data/templates.js';
 import { HOLIDAYS, HOLIDAY_YEARS } from '../app/data/holidays.js';
-import { QUESTIONS } from '../app/data/diagnosis.js';
+import { ALL_QUESTIONS as QUESTIONS } from '../app/data/diagnosis.js';
 import { defaultProfile } from '../app/js/state.js';
 
 const profile = over => ({ ...defaultProfile(), done: true, ...over });

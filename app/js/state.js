@@ -1,6 +1,8 @@
 // 保存データの形と読み書き。v1は端末内（localStorage）保存。
 // サーバー保存に移るときは load/save の中身だけ差し替えれば済むよう、画面側はこの2関数しか使わない。
 
+import { PAYMENT_CHECKS } from '../data/diagnosis.js';
+
 export const STORAGE_KEY = 'okane-no-shitsuji:v1';
 export const BACKUP_APP = 'okane-no-shitsuji';
 export const SCHEMA_VERSION = 1;
@@ -9,8 +11,11 @@ export function defaultProfile() {
   return {
     done: false,
     startedAt: null, // 最初に診断した日。これより前の期限は「期限超過」に数えない
-    car: false, license: false, housing: null, work: null, furusato: false, insurance: false,
-    income: null, jobchange: false, move: false,
+    housing: null, work: null,                 // 初回診断（data/diagnosis.js の QUESTIONS）
+    // 定期払いの確認（PAYMENT_CHECKS）。null は「まだ答えていない」。答えたキーは paymentChecks に答えた日を入れる
+    car: null, carCount: null, license: null, furusato: null, insurance: null,
+    income: null, jobchange: null, move: null,
+    paymentChecks: {},
     eventDates: { jobchange: null, move: null },
   };
 }
@@ -40,14 +45,24 @@ export function defaultState() {
 
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 
+// 定期払いの確認ができる前（診断で全部聞いていたころ）に診断を終えた人は、確認を「答え済み」とみなす
+// （答えは診断のときのものが profile に入っているため、同じことを聞き直さない）
+function normalizeProfile(raw, d) {
+  const p = isObj(raw) ? raw : {};
+  const out = { ...d, ...p, eventDates: { ...d.eventDates, ...(isObj(p.eventDates) ? p.eventDates : {}) } };
+  if (!isObj(p.paymentChecks)) {
+    out.paymentChecks = p.done ? Object.fromEntries(PAYMENT_CHECKS.map(q => [q.key, p.startedAt || true])) : {};
+  }
+  return out;
+}
+
 // 読み込んだデータを既定の形に合わせる（壊れた・古い形のデータで画面が落ちないように）
 export function normalize(raw) {
   const d = defaultState();
   if (!isObj(raw)) return d;
   return {
     v: SCHEMA_VERSION,
-    profile: { ...d.profile, ...(isObj(raw.profile) ? raw.profile : {}),
-      eventDates: { ...d.profile.eventDates, ...(isObj(raw.profile?.eventDates) ? raw.profile.eventDates : {}) } },
+    profile: normalizeProfile(raw.profile, d.profile),
     settings: isObj(raw.settings) ? raw.settings : {},
     customs: Array.isArray(raw.customs) ? raw.customs : [],
     checks: isObj(raw.checks) ? raw.checks : {},

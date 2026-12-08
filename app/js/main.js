@@ -2,7 +2,7 @@
 // 計算は schedule.js / money.js / ics.js に任せ、ここは「表示と入力の受け渡し」だけにする。
 
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, TEMPLATE_META } from '../data/templates.js';
-import { QUESTIONS } from '../data/diagnosis.js';
+import { QUESTIONS, PAYMENT_CHECKS, ALL_QUESTIONS } from '../data/diagnosis.js';
 import {
   occurrencesForYear, activeTemplates, needsHolidayWarning, holidayDataCovers, nextUp, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
 } from './schedule.js';
@@ -32,6 +32,7 @@ const ui = {
   year: THIS_YEAR, month: THIS_MONTH,
   listTab: 'year', furuYear: THIS_YEAR,
   justGenerated: null,
+  skippedChecks: new Set(), // 定期払いの確認で「あとで」にした質問（この画面を開いている間だけ）
 };
 
 const ctx = () => ({ profile: state.profile, settings: state.settings, customs: state.customs, thisYear: THIS_YEAR });
@@ -108,9 +109,11 @@ function viewHome() {
   const out = [];
 
   if (ui.justGenerated != null) {
-    out.push(bubble(`診断から${ui.justGenerated}件の項目を用意しました。月や金額は、項目を押すと直せます。`));
+    out.push(bubble(`診断から${ui.justGenerated}件の項目を用意しました。月や金額は、項目を押すと直せます。車や保険などの支払いは、下の「定期払いの確認」で足せます。`));
     ui.justGenerated = null;
   }
+  const check = paymentCheckCard();
+  if (check) out.push(check);
 
   const next = nextUp(ctx(), state.checks, TODAY);
   if (next) {
@@ -164,6 +167,75 @@ function viewHome() {
 
   out.push(h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => openCustomForm(null) }, '＋ 自分の項目を追加'));
   return out;
+}
+
+// ───────────────── 定期払いの確認（診断で聞かなかったことを、1問ずつ「支払いの確認」として聞く） ─────────────────
+
+const unansweredChecks = () => PAYMENT_CHECKS.filter(q => !state.profile.paymentChecks?.[q.key]);
+
+function paymentCheckCard() {
+  const rest = unansweredChecks();
+  const q = rest.find(x => !ui.skippedChecks.has(x.key));
+  if (!q) return null;
+  const p = state.profile;
+  const hasFollow = !!(q.count || q.amount || q.eventKey);
+
+  // 「ある」のときに続けて聞くこと（台数・金額・日付。どれも任意）
+  let count = q.count ? (p[q.count.key] ?? q.count.options[0].value) : null;
+  const countBtns = q.count ? q.count.options.map(o => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(o.value === count),
+    onclick: e => { count = o.value; countBtns.forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, o.label)) : [];
+  const band = q.amount ? h('select', null, h('option', { value: '' }, 'わからない・あとで'),
+    q.amount.bands.map(b => h('option', { value: b.value }, b.label))) : null;
+  const yen = q.amount ? h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：36000' }) : null;
+  const date = q.eventKey ? h('input', { type: 'date', value: p.eventDates?.[q.eventKey] || '' }) : null;
+  const follow = hasFollow ? h('div', { class: 'check-follow', hidden: true },
+    q.count ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, q.count.label), h('div', { class: 'choices' }, countBtns)) : null,
+    q.amount ? field(q.amount.label, band, q.amount.note || '幅で選ぶと、その真ん中くらいの額を入れます。あとから項目を押して直せます') : null,
+    q.amount ? field('円で入れる（任意・入れると幅より優先）', yen) : null,
+    date ? field(q.eventLabel, date) : null,
+    h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => {
+      let amount = null;
+      if (yen && yen.value.trim() !== '') {
+        amount = parseYen(yen.value);
+        if (amount == null) { toast('金額は円の整数で入れてください'); return; }
+      } else if (band?.value) {
+        const b = q.amount.bands.find(x => x.value === band.value);
+        amount = b.rep * (q.amount.perUnit ? (count || 1) : 1);
+      }
+      answerCheck(q, true, { count, amount, date: date?.value || null });
+    } }, 'これで決定')) : null;
+
+  const options = q.optional ? [...q.options, { value: null, label: '答えない' }] : q.options;
+  const buttons = options.map(opt => h('button', { type: 'button', class: 'choice', 'aria-pressed': 'false',
+    onclick: e => {
+      if (opt.value === true && hasFollow) {
+        buttons.forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
+        follow.hidden = false;
+        return;
+      }
+      answerCheck(q, opt.value, {});
+    } }, opt.label));
+
+  return h('section', { class: 'card card-check', 'aria-label': '定期払いの確認' },
+    h('div', { class: 'card-next-head' }, h('span', { class: 'eyebrow' }, '定期払いの確認'),
+      h('span', { class: 'list-head-sub' }, `あと${rest.length}問`)),
+    h('fieldset', { class: 'q' }, h('legend', null, q.label),
+      q.note ? h('p', { class: 'muted' }, q.note) : null,
+      h('div', { class: 'choices' }, buttons), follow),
+    h('button', { type: 'button', class: 'btn-text', onclick: () => { ui.skippedChecks.add(q.key); render(); } }, 'あとで答える'));
+}
+
+function answerCheck(q, value, { count = null, amount = null, date = null }) {
+  const p = state.profile;
+  const before = new Set(activeTemplates(p).map(t => t.id));
+  p[q.key] = value;
+  if (q.count) p[q.count.key] = value === true ? count : null;
+  if (q.eventKey) p.eventDates[q.eventKey] = value === true ? date : null;
+  if (value === true && amount != null) state.settings[q.amount.templateId] = { ...state.settings[q.amount.templateId], amount };
+  p.paymentChecks = { ...p.paymentChecks, [q.key]: TODAY };
+  const added = activeTemplates(p).filter(t => !before.has(t.id)).length;
+  commit();
+  if (added) toast(`${added}件の項目を足しました`);
 }
 
 // ───────────────── 項目の詳細 ─────────────────
@@ -484,8 +556,11 @@ function viewRead() {
 function viewSettings() {
   const p = state.profile;
   const answer = q => {
+    if (PAYMENT_CHECKS.includes(q) && !p.paymentChecks?.[q.key]) return '未確認';
     const opt = q.options.find(o => o.value === p[q.key]);
-    return opt ? opt.label : '答えない';
+    if (!opt) return '答えない';
+    const n = q.count && p[q.key] === true ? q.count.options.find(o => o.value === p[q.count.key])?.label : null;
+    return n ? `${opt.label}（${n}）` : opt.label;
   };
   const hidden = TEMPLATES.filter(t => state.settings[t.id]?.hidden);
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', class: 'visually-hidden', onchange: e => importBackup(e.target) });
@@ -493,9 +568,13 @@ function viewSettings() {
   return [
     h('div', { class: 'list-toolbar' }, h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = 'home'; render(); } }, '‹ ホームへ')),
     h('section', { class: 'list-card' },
-      h('div', { class: 'list-head' }, h('h2', null, '診断の答え')),
-      h('dl', { class: 'answers' }, QUESTIONS.map(q => [h('dt', null, q.label), h('dd', null, answer(q))])),
-      h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { ui.tab = 'diagnosis'; render(); } }, '診断をやり直す')),
+      h('div', { class: 'list-head' }, h('h2', null, '診断と定期払いの答え')),
+      h('dl', { class: 'answers' }, ALL_QUESTIONS.map(q => [h('dt', null, q.short || q.label), h('dd', null, answer(q))])),
+      h('div', { class: 'btn-pair' },
+        h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = 'diagnosis'; render(); } }, '診断をやり直す'),
+        h('button', { type: 'button', class: 'btn-ghost', onclick: () => {
+          p.paymentChecks = {}; ui.skippedChecks = new Set(); ui.tab = 'home'; commit();
+        } }, '支払いを確認し直す'))),
     (p.jobchange || p.move) ? h('section', { class: 'list-card' },
       h('div', { class: 'list-head' }, h('h2', null, '予定日')),
       ['jobchange', 'move'].filter(k => p[k]).map(k =>
@@ -618,7 +697,7 @@ function viewDiagnosis() {
   return [
     h('div', { class: 'diag-head' }, vest('vest vest-xl'),
       h('div', null, h('h1', null, 'お金の執事'), h('p', { class: 'muted' }, 'Money with Life'))),
-    bubble('はじめに、いくつか伺います。答えをもとに、1年の支払いと手続きのリストをご用意します。'),
+    bubble('はじめに2つだけ伺います。答えをもとに、1年の支払いと手続きのリストをご用意します。車や保険などの支払いは、ホームで1つずつ確認します。'),
     ...blocks,
     submit,
     first ? null : h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { ui.tab = 'settings'; render(); } }, 'やめる'),

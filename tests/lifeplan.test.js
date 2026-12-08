@@ -9,7 +9,7 @@ import {
   DIAGNOSIS_INCOME_TO_BAND, REPLACED_BY_ESTIMATE,
 } from '../app/data/lifeplan.js';
 import { TEMPLATES } from '../app/data/templates.js';
-import { QUESTIONS } from '../app/data/diagnosis.js';
+import { ALL_QUESTIONS as QUESTIONS } from '../app/data/diagnosis.js';
 import { defaultProfile } from '../app/js/state.js';
 
 const profile = over => ({ ...defaultProfile(), done: true, ...over });
@@ -136,14 +136,22 @@ test('年金だけで暮らす人：国保は年金の「税・社会保険料�
   assert.ok(!r.expense.categories.some(c => c.key === 'public'));
 });
 
-test('年金は受給開始年齢の年から。今受け取っているなら開始年齢を今の年齢以下にすれば今年から', () => {
-  const run = startAge => buildPlan({
-    input: { people: [me({ birth: '1960-06-01', pension: { perYear: 1_200_000, startAge } })], events: [] },
+test('年金は受給開始年齢の年から、65歳時点の見込額に繰上げ・繰下げの増減率をかける', () => {
+  const run = (startAge, birth = '1960-06-01') => buildPlan({
+    input: { people: [me({ birth, pension: { perYear: 1_200_000, startAge } })], events: [] },
     ctx: ctx({}), today: '2026-01-15', rates: ZERO,
   });
   assert.equal(run(70).gross.total[2029], 0);           // 69歳
-  assert.equal(run(70).gross.total[2030], 1_200_000);   // 70歳
-  assert.equal(run(60).gross.total[2026], 1_200_000);   // 66歳・もう受け取っている
+  assert.equal(run(70).gross.total[2030], 1_704_000);   // 70歳：60か月×0.7% = 42%増
+  assert.equal(run(65).gross.total[2026], 1_200_000);   // 66歳・65歳から受け取っている（増減なし）
+  // 昭和37年4月1日以前生まれの繰上げは1か月0.5%：60歳 → 30%減
+  assert.equal(run(60).gross.total[2026], 840_000);
+  // 昭和37年4月2日以後生まれは1か月0.4%：60歳 → 24%減（1970年生まれは2030年に60歳）
+  assert.equal(run(60, '1970-06-01').gross.total[2030], 912_000);
+  // 範囲の外（58歳）は60歳として増減率を計算し、注意を出す
+  const out = run(58, '1970-06-01');
+  assert.equal(out.gross.total[2028], 912_000);
+  assert.ok(out.warnings.some(w => w.includes('選べる範囲の外')));
 });
 
 test('前提0%で数式だけを確かめる：残高＝前年末＋手取り−支出、イベント費用', () => {

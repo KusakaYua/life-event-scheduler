@@ -2,13 +2,14 @@
 // ファイルを変えたら CACHE の版を上げる（古いキャッシュを消すため）。
 // 方針：同じオリジンのファイルは「ネット優先・失敗したらキャッシュ」。更新がすぐ反映されることを優先した。
 
-const CACHE = 'okane-no-shitsuji-v11';
+const CACHE = 'okane-no-shitsuji-v12';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './favicon.ico', './icons/favicon-16.png', './icons/favicon-32.png', './icons/favicon-48.png', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
   './js/main.js', './js/dom.js', './js/schedule.js', './js/ics.js', './js/money.js', './js/plan.js', './js/state.js', './js/dates.js',
-  './js/lifeplan.js', './js/deduction.js', './js/plan-summary.js', './js/sieve.js',
-  './data/templates.js', './data/diagnosis.js', './data/holidays.js', './data/lifeplan.js', './data/deduction-params.js',
+  './js/lifeplan.js', './js/deduction.js', './js/pension.js', './js/plan-summary.js', './js/sieve.js',
+  './data/templates.js', './data/diagnosis.js', './data/holidays.js', './data/lifeplan.js',
+  './data/params/index.js', './data/params/2026.js', './data/params/2027.js',
 ];
 
 self.addEventListener('install', e => {
