@@ -1,7 +1,8 @@
-// 概算ページの処理（ライフプランタブ）。入力はざっと（帯で選ぶ）、表は自動概算。前提と「目安」である旨を出す。
+// 概算ページの処理（ライフプランタブ）。入力はざっと（帯で選ぶ）、表は自動概算。「目安」である旨を出す。
+// 前提と根拠（assumptionsCard）は、設定の「前提と出典」の先に置く（Issue #15：メタ情報はメイン画面に出さない）。
 // 計算は js/lifeplan.js（ライフプラン集計の処理）と js/deduction.js（天引き概算の処理）に任せ、ここは表示と入力の受け渡しだけ。
 // 内訳・出典・適用年の表示や、入力額への差し替えは詳細ページの処理（別PR・いまは「準備中」）。
-// main.js から app（state・commit・ctx・today・render）を受け取って使う。
+// main.js から app（state・commit・ctx・today・render・openAbout）を受け取って使う。
 
 import { buildPlan, planToCsv } from './lifeplan.js';
 import {
@@ -49,14 +50,13 @@ export function viewPlanSummary(app) {
     out.push(setupCard(app, self));
   } else {
     const plan = buildPlan({ input: lp, ctx: app.ctx(), today: app.today, checks: app.state.checks, since: app.state.profile.startedAt || null });
-    out.push(summary(plan, lp));
+    out.push(summary(plan, lp, app));
     out.push(table(plan));
     if (plan.warnings.length) out.push(h('ul', { class: 'plan-warn' }, plan.warnings.map(w => h('li', null, w))));
     out.push(inputsCard(app));
     out.push(eventsCard(app, plan));
     out.push(dataCard(app, plan));
   }
-  out.push(assumptionsCard(app));
   return out;
 }
 
@@ -101,7 +101,7 @@ function newPerson(relation) {
 }
 
 // ───── 表の上の要約 ─────
-function summary(plan, lp) {
+function summary(plan, lp, app) {
   const last = plan.years.at(-1);
   const msg = plan.firstShort
     ? `この前提だと、${plan.firstShort}年に貯蓄がマイナスになる見込みです。`
@@ -110,8 +110,8 @@ function summary(plan, lp) {
   return h('section', { class: 'card plan-summary' },
     h('div', { class: 'plan-summary-head' }, h('span', { class: 'eyebrow' }, '見通し（概算）'), h('span', { class: 'plan-badge' }, '目安')),
     h('p', null, msg),
-    h('p', { class: 'muted' }, '機械計算の目安です（AIは使っていません）。税金・社会保険料は自動の概算です。前提は下の「前提と根拠」にあります。'),
-    noPref.length ? h('p', { class: 'muted' }, `都道府県が選ばれていないので、健康保険料は標準前提（協会けんぽ・${paramsFor(plan.thisYear).kenpoStandardRate}%）で計算しています。`) : null);
+    noPref.length ? h('p', { class: 'muted' }, '「家族と収入」で会社の健康保険の都道府県を選ぶと、保険料が近くなります。') : null,
+    h('button', { type: 'button', class: 'btn-text', onclick: () => app.openAbout('plan') }, '前提と根拠を見る ›'));
 }
 
 // ───── 表 ─────
@@ -356,7 +356,7 @@ function dataCard(app, plan) {
       }, 'btn-ghost btn-danger-text')));
 }
 
-// ───── 前提と根拠（概算ページでは要点だけ。出典・適用年の一覧は詳細ページ） ─────
+// ───── 前提と根拠（設定の「前提と出典」から開く。出典・適用年の一覧は詳細ページ） ─────
 const estimateRules = P => {
   const { ages, nationalPension, pensionTiming: tm } = P.items;
   const latest = paramsFor(LATEST_PARAM_YEAR);
@@ -379,7 +379,7 @@ function bandList(title, bands) {
     h('ul', { class: 'plan-band-list' }, bands.map(b => h('li', null, `${b.label} → ${man(b.rep)}万円`))));
 }
 
-function assumptionsCard(app) {
+export function assumptionsCard(app) {
   const P = paramsFor(Number(app.today.slice(0, 4)));
   return h('section', { class: 'list-card plan-assume' },
     h('div', { class: 'list-head' }, h('h2', null, '前提と根拠'), h('span', { class: 'list-head-sub' }, `${LIFEPLAN_META.asOf}時点`)),

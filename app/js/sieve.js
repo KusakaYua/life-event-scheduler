@@ -276,9 +276,10 @@ function buildScene(r) {
  * @param {number|null} o.age      年齢（わからなければ null。40歳未満として計算）
  * @param {string|null} o.prefecture
  * @param {string|null} o.prefectureLabel
+ * @param {Function|null} o.onAbout   「前提と計算のしかた」を開く（設定の先のページ）
  */
 let grossInput = null; // 入力し直した額（再描画しても保つ）
-export function sieveCard({ defaultGross, year, age, prefecture, prefectureLabel }) {
+export function sieveCard({ defaultGross, year, age, prefecture, prefectureLabel, onAbout = null }) {
   const gross = grossInput ?? defaultGross;
   const r = takeHomeSteps({ gross, year, age: age ?? 35, prefecture });
   const scene = buildScene(r);
@@ -302,7 +303,7 @@ export function sieveCard({ defaultGross, year, age, prefecture, prefectureLabel
     const v = parseYen(input.value);
     if (v == null || v <= 0 || v > 1_000_000_000) { err.textContent = '1円以上の金額を半角か全角の数字で入れてください'; return; }
     grossInput = v;
-    const next = sieveCard({ defaultGross, year, age, prefecture, prefectureLabel });
+    const next = sieveCard({ defaultGross, year, age, prefecture, prefectureLabel, onAbout });
     card.replaceWith(next);
   };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
@@ -323,9 +324,16 @@ export function sieveCard({ defaultGross, year, age, prefecture, prefectureLabel
       row('手残り', yen(r.net), 'is-total'),
       row('消費税（手残りを全部使ったときの目安）', `−${yen(r.consumption)}`),
       row('実質の使える額', yen(r.spendable), 'is-total')),
-    h('p', { class: 'sieve-note' },
-      `税は、額面から「給与所得控除 ${yen(r.taxBase.salaryDeduction)}・社会保険料控除 ${yen(r.taxBase.socialDeduction)}・基礎控除など ${yen(r.taxBase.basicEtc)}」を差し引いた課税所得 ${yen(r.taxBase.taxable)}（所得税）にかかります。控除は税を計算するときに引く分で、お金そのものは減らないため、砂山にはしていません。`),
-    h('p', { class: 'sieve-note' },
-      `前提：会社員の給与だけ・独身（配偶者控除・扶養控除なし）・${age != null ? `${age}歳` : '40歳未満'}・${year}年の料率・健康保険は${prefectureLabel || '標準の料率'}。住民税は同じ年の所得で概算。消費税は手残りを全部税込み10%の買い物に使った場合の目安で、食品（8%）・家賃（非課税）・貯蓄に回す分があれば実際はもっと少なくなります。`));
+    onAbout ? h('button', { type: 'button', class: 'btn-text sieve-about', onclick: onAbout }, '前提と計算のしかたを見る ›') : null);
   return card;
+}
+
+// 前提と計算のしかた（設定の「前提と出典」から開く）。いま篩に入っている年収で書く
+export function sieveBasis({ defaultGross, year, age, prefecture, prefectureLabel }) {
+  const r = takeHomeSteps({ gross: grossInput ?? defaultGross, year, age: age ?? 35, prefecture });
+  return [
+    h('p', null, `年収 ${yen(r.gross)} の場合、税は、額面から「給与所得控除 ${yen(r.taxBase.salaryDeduction)}・社会保険料控除 ${yen(r.taxBase.socialDeduction)}・基礎控除など ${yen(r.taxBase.basicEtc)}」を差し引いた課税所得 ${yen(r.taxBase.taxable)}（所得税）にかかります。控除は税を計算するときに引く分で、お金そのものは減らないため、砂山にはしていません。`),
+    h('p', null, `前提：会社員の給与だけ・独身（配偶者控除・扶養控除なし）・${age != null ? `${age}歳` : '40歳未満'}・${year}年の料率・健康保険は${prefectureLabel || '標準の料率'}。住民税は同じ年の所得で概算。`),
+    h('p', null, '消費税は、手残りを全部税込み10%の買い物に使った場合の目安です。食品（8%）・家賃（非課税）・貯蓄に回す分があれば、実際はもっと少なくなります。'),
+  ];
 }
