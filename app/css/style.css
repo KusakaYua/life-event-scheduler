@@ -330,3 +330,11 @@ textarea { resize: vertical; }
 /* シートの中の定期払いの確認：シートの見出しと重なるので、枠と見出しを省く */
 .sheet .card-check { border: 0; padding: 0; }
 .sheet .card-check .eyebrow { visibility: hidden; }
+
+/* ── テンプレートから選ぶ（Issue #21） ── */
+.pick-card .list-head { align-items: center; }
+.pick-btn { min-width: 88px; }
+.pick-btn.is-on { color: var(--c-green); border-color: var(--c-green); background: var(--c-green-weak); font-weight: 700; }
+.pick-done { font-size: var(--fs-sub); color: var(--c-muted); white-space: nowrap; }
+.pick-start { position: sticky; bottom: var(--sp-3); }
+.btn-opt { justify-content: flex-start; text-align: left; width: 100%; }

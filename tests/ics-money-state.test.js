@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildIcs, foldLine, alarmTrigger, icsEscape, icsEvents } from '../app/js/ics.js';
-import { occurrencesForYear, startIso } from '../app/js/schedule.js';
+import { occurrencesForYear, startIso, legacyItems } from '../app/js/schedule.js';
 import { parseYen, formatYen, furusatoSummary, normalizeCity } from '../app/js/money.js';
 import { canAddCustom, customLimit } from '../app/js/plan.js';
 import { defaultProfile, defaultState, fromBackup, toBackup, normalize, wipe, save, load, STORAGE_KEY } from '../app/js/state.js';
@@ -117,18 +117,62 @@ test('無料枠：カスタム項目は5件まで', () => {
 
 test('バックアップ：往復できる／別形式は拒否', () => {
   const s = defaultState();
-  s.customs.push({ id: 'cu-1', title: 'x' });
+  s.items.push({ id: 'cu-1', templateId: null, title: 'x' }, { id: 'car-tax', templateId: 'car-tax', amount: 30500 });
   assert.deepEqual(fromBackup(JSON.parse(JSON.stringify(toBackup(s, NOW)))), s);
   assert.throws(() => fromBackup({ custom: [], furusato: [] })); // 試作版の形式
   assert.throws(() => fromBackup({ app: 'okane-no-shitsuji', v: 99, state: {} }));
 });
 
 test('保存データの正規化：壊れた値でも既定の形に戻す', () => {
-  const n = normalize({ customs: 'x', profile: { car: true, eventDates: null } });
-  assert.deepEqual(n.customs, []);
+  const n = normalize({ v: 2, items: ['x', { id: 1 }, { id: 'a', templateId: 5 }, { id: 'a' }], profile: { car: true, eventDates: null } });
+  assert.deepEqual(n.items, [{ id: 'a', templateId: null }]); // 形の合わないもの・重複は落とす
+  assert.deepEqual(normalize({ customs: 'x', profile: { done: true } }).items.filter(i => !i.templateId), []);
   assert.equal(n.profile.car, true);
   assert.equal(n.profile.license, null); // まだ答えていない（定期払いの確認で聞く）
   assert.deepEqual(n.profile.eventDates, { jobchange: null, move: null });
+});
+
+test('移行（v1 → v2）：診断の答え・settings・customs から items を作り、チェックのキーと出る項目は変わらない', () => {
+  const profile = { ...defaultProfile(), done: true, startedAt: '2026-01-01', work: 'employee', housing: 'own', car: true, furusato: true };
+  const settings = {
+    'car-tax': { amount: 30500 },
+    'car-inspection': { month: 11, day: 20, every: 2, baseYear: 2027, amount: 80000 },
+    'property-tax': { dates: [{ m: 4, d: 30 }, { m: 7, d: 31 }, { m: 12, d: 25 }, { m: 2, d: 28 }] },
+    'car-insurance': { hidden: true, amount: 1 },
+    'rent-renewal': { amount: 99 }, // 賃貸ではないので出ていなかった項目
+  };
+  const customs = [{ id: 'cu-1', title: 'カード年会費', freq: 'yearly', month: 3, day: 1, year: 2026, preset: 'standard', amount: 11000 }];
+  const v1 = { v: 1, profile, settings, customs, checks: { 'car-tax@2026#0': '2026-05-20' } };
+  const v2 = normalize(JSON.parse(JSON.stringify(v1)));
+  assert.equal(v2.v, 2);
+  assert.equal(v2.settings, undefined);
+  assert.equal(v2.customs, undefined);
+  const ids = v2.items.map(i => i.id);
+  assert.ok(ids.includes('car-tax') && ids.includes('property-tax') && ids.includes('cu-1'));
+  assert.ok(!ids.includes('car-insurance'), '使わないにした項目は移さない');
+  assert.ok(!ids.includes('rent-renewal'), '出ていなかった項目は移さない');
+  assert.equal(v2.items.find(i => i.id === 'car-tax').amount, 30500);
+  assert.equal(v2.items.find(i => i.id === 'car-tax').hidden, undefined);
+  assert.equal(v2.items.find(i => i.id === 'cu-1').templateId, null);
+  assert.deepEqual(v2.checks, v1.checks);
+  // 移す前（v1 の形）と移した後（items）で、出る項目・キー・金額・日付が同じ
+  const pick = o => [o.key, o.title, o.y, o.m, o.d, o.amount];
+  for (const y of [2026, 2027, 2028]) {
+    const before = occurrencesForYear(y, { profile, settings, customs, thisYear: 2026 }).map(pick);
+    const after = occurrencesForYear(y, { profile: v2.profile, items: v2.items, thisYear: 2026 }).map(pick);
+    assert.deepEqual(after, before, `${y}年`);
+  }
+});
+
+test('移行（v1 → v2）：診断を済ませていない人は空の一覧から始める', () => {
+  assert.deepEqual(normalize({ v: 1, profile: { done: false }, settings: { 'car-tax': { amount: 1 } } }).items, []);
+});
+
+test('v1 のバックアップも読み込める（読み込むときに v2 へ移す）', () => {
+  const st = { profile: { ...defaultProfile(), done: true, car: true }, settings: { 'car-tax': { amount: 30500 } }, customs: [] };
+  const back = fromBackup({ app: 'okane-no-shitsuji', v: 1, state: st });
+  assert.equal(back.items.find(i => i.id === 'car-tax').amount, 30500);
+  assert.deepEqual(back.items.map(i => i.id).sort(), legacyItems(st).map(i => i.id).sort());
 });
 
 // localStorage と同じ形の入れ物（key/length/getItem/setItem/removeItem）

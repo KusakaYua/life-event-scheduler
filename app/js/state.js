@@ -2,17 +2,19 @@
 // サーバー保存に移るときは load/save の中身だけ差し替えれば済むよう、画面側はこの2関数しか使わない。
 
 import { PAYMENT_CHECKS } from '../data/diagnosis.js';
+import { legacyItems } from './schedule.js';
 
 export const STORAGE_KEY = 'okane-no-shitsuji:v1';
 export const BACKUP_APP = 'okane-no-shitsuji';
-export const SCHEMA_VERSION = 1;
+// 2：項目を items 1つにまとめた（Issue #21）。1 の settings・customs と診断の答えから移す
+export const SCHEMA_VERSION = 2;
 
 export function defaultProfile() {
   return {
-    done: false,
-    startedAt: null, // 最初に診断した日。これより前の期限は「期限超過」に数えない
-    housing: null, work: null,                 // 初回診断（data/diagnosis.js の QUESTIONS）
-    // 定期払いの確認（PAYMENT_CHECKS）。null は「まだ答えていない」。答えたキーは paymentChecks に答えた日を入れる
+    done: false,     // 最初の「項目を選ぶ」を済ませたか（v1 は初回診断を済ませたか）
+    startedAt: null, // 使い始めた日。これより前の期限は「期限超過」に数えない
+    // 以下は v1 の診断・定期払いの確認の答え。v2 では一覧の中身には使わない（移行と、年収帯・仕事の参考値だけ）
+    housing: null, work: null,
     car: null, carCount: null, license: null, furusato: null, insurance: null,
     income: null, jobchange: null, move: null,
     paymentChecks: {},
@@ -33,8 +35,7 @@ export function defaultState() {
   return {
     v: SCHEMA_VERSION,
     profile: defaultProfile(),
-    settings: {},   // テンプレート項目ごとの個別設定 { [id]: { month, day, every, baseYear, amount, todo, hidden } }
-    customs: [],    // カスタム項目 { id, title, todo, freq, month, day, year, preset, amount }
+    items: [],      // 利用者が足した項目（形は schedule.js の「項目」）。テンプレートから選んだものと自分で書いたもの
     checks: {},     // 払った（済んだ）チェック { [occurrenceKey]: 'YYYY-MM-DD' }
     furusato: [],   // { id, city, amount, item, date, onestop }
     payments: [],   // 支払いメモ { id, date, amount, note }
@@ -60,17 +61,28 @@ function normalizeProfile(raw, d) {
 export function normalize(raw) {
   const d = defaultState();
   if (!isObj(raw)) return d;
+  const profile = normalizeProfile(raw.profile, d.profile);
   return {
     v: SCHEMA_VERSION,
-    profile: normalizeProfile(raw.profile, d.profile),
-    settings: isObj(raw.settings) ? raw.settings : {},
-    customs: Array.isArray(raw.customs) ? raw.customs : [],
+    profile,
+    items: normalizeItems(raw, profile),
     checks: isObj(raw.checks) ? raw.checks : {},
     furusato: Array.isArray(raw.furusato) ? raw.furusato : [],
     payments: Array.isArray(raw.payments) ? raw.payments : [],
     plan: typeof raw.plan === 'string' ? raw.plan : 'free',
     lifeplan: normalizeLifeplan(raw.lifeplan),
   };
+}
+
+// 項目の一覧。v1（items が無い）なら、診断を済ませた人だけ、そのとき画面に出ていた一覧をそのまま移す
+// （テンプレートの項目の id はテンプレートのIDのままなので、チェックはそのまま残る。「使わない」にした項目は移さない）
+function normalizeItems(raw, profile) {
+  const list = Array.isArray(raw.items) ? raw.items
+    : profile.done ? legacyItems({ profile, settings: isObj(raw.settings) ? raw.settings : {}, customs: Array.isArray(raw.customs) ? raw.customs.filter(isObj) : [] })
+      : [];
+  const seen = new Set();
+  return list.filter(it => isObj(it) && typeof it.id === 'string' && !seen.has(it.id) && seen.add(it.id))
+    .map(it => ({ ...it, templateId: typeof it.templateId === 'string' ? it.templateId : null }));
 }
 
 export function load(storage) {

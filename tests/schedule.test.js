@@ -6,7 +6,7 @@ import {
   holidayDataCovers, needsHolidayWarning,
 } from '../app/js/schedule.js';
 import { addDays, addMonths, clampDay, daysBetween, nextBusinessDay, weekday } from '../app/js/dates.js';
-import { TEMPLATES, NOTIFY_PRESETS } from '../app/data/templates.js';
+import { TEMPLATES, NOTIFY_PRESETS, TEMPLATE_GROUPS } from '../app/data/templates.js';
 import { HOLIDAYS, HOLIDAY_YEARS } from '../app/data/holidays.js';
 import { ALL_QUESTIONS as QUESTIONS } from '../app/data/diagnosis.js';
 import { defaultProfile } from '../app/js/state.js';
@@ -295,4 +295,21 @@ test('ワンストップ特例：1/10が日曜でも延ばさず、土日の郵�
   assert.equal(dueIso(o), '2027-01-10');
   assert.equal(o.rolled, false);
   assert.match(o.todo, /土日祝日の年は郵便が前の平日までに届く/);
+});
+
+test('テンプレートの分類：どの項目もちょうど1つの分類に入る', () => {
+  const all = TEMPLATE_GROUPS.flatMap(g => g.ids);
+  assert.equal(new Set(all).size, all.length, '2つの分類に入っている項目がある');
+  assert.deepEqual([...all].sort(), TEMPLATES.map(t => t.id).sort());
+});
+
+test('項目（items）：選んだテンプレートと自分の項目だけが出る。廃止されたテンプレートは出さない', () => {
+  const items = [
+    { id: 'car-tax', templateId: 'car-tax', amount: 30500 },
+    { id: 'gone', templateId: 'no-such-template' },
+    { id: 'cu-1', templateId: null, title: '年会費', freq: 'yearly', month: 3, day: 1, preset: 'standard' },
+  ];
+  const occ = occurrencesForYear(2027, { profile: profile({}), items, thisYear: 2026 });
+  assert.deepEqual(occ.map(o => o.key), ['cu-1@2027#0', 'car-tax@2027#0']);
+  assert.equal(find(occ, 'car-tax').amount, 30500);
 });

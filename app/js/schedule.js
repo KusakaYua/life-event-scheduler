@@ -150,20 +150,39 @@ export function dueIso(o) {
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+// ───── 項目（state.items）─────
+// 一覧に出るのは、利用者が足した項目だけ（Issue #21）。形は1つ：
+//   テンプレートから選んだ項目 { id: テンプレートのID, templateId, …利用者が変えた値（amount, todo, dates, month, day, every, baseYear）}
+//     名前・種類・日付の決まり・出典は templateId からテンプレートをたどる（制度の更新がそのまま届くように、写さない）
+//   自分で書いた項目       { id, templateId: null, title, todo, freq, month, day, year, preset, amount }
+// テンプレートの項目の id をテンプレートのIDと同じにしているのは、チェック（checks）のキーを v1 から変えないため
+
+// v1 の形（診断の答え × テンプレートの when ＋ settings ＋ customs）から項目の一覧を作る。
+// 保存データの移行（state.js）と、ctx.items を渡さないテストで使う
+export function legacyItems({ profile, settings = {}, customs = [], templates = TEMPLATES }) {
+  return [
+    ...templates.filter(t => matches(t.when, profile) && !settings[t.id]?.hidden).map(t => {
+      const { hidden, ...s } = settings[t.id] || {};
+      return { ...s, id: t.id, templateId: t.id };
+    }),
+    ...customs.map(c => ({ ...c, templateId: null })),
+  ];
+}
+export const itemsOf = ctx => ctx.items ?? legacyItems(ctx);
+
 /**
  * その年の支払いリスト（日付順。日付未定は末尾）
  * @param {number} year 表示する年
- * @param {{profile, settings, customs, thisYear, templates?, holidays?}} ctx
+ * @param {{profile, items, thisYear, templates?, holidays?}} ctx  items が無ければ v1 の形（settings・customs）から作る
  */
 export function occurrencesForYear(year, ctx) {
   const out = [];
-  for (const t of ctx.templates || TEMPLATES) {
-    if (!matches(t.when, ctx.profile)) continue;
-    const s = ctx.settings[t.id] || {};
-    if (s.hidden) continue;
-    out.push(...expandTemplate(t, s, year, ctx));
+  const byId = new Map((ctx.templates || TEMPLATES).map(t => [t.id, t]));
+  for (const it of itemsOf(ctx)) {
+    if (!it.templateId) { out.push(...expandCustom(it, year)); continue; }
+    const t = byId.get(it.templateId);
+    if (t) out.push(...expandTemplate(t, it, year, ctx)); // テンプレートが廃止されていたら出さない
   }
-  for (const c of ctx.customs || []) out.push(...expandCustom(c, year));
   return out.sort((a, b) => {
     const sa = startIso(a), sb = startIso(b);
     if (sa && sb) return cmp(sa, sb) || cmp(dueIso(a), dueIso(b));
@@ -185,7 +204,7 @@ export function occurrencesForYears(from, count, ctx) {
   return out;
 }
 
-// 診断の答えで有効になるテンプレート（診断直後の「○件作りました」に使う）
+// 診断の答えで有効になるテンプレート（v1 のデータの移行に使う）
 export function activeTemplates(profile, templates = TEMPLATES) {
   return templates.filter(t => matches(t.when, profile));
 }
