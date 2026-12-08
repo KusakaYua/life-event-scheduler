@@ -44,6 +44,24 @@ export const CUSTOM_PRESETS = {
 
 const src = (label, url) => ({ label, url });
 
+// 「テンプレートから選ぶ」画面の分類（Issue #21）。どの項目もちょうど1つの分類に入る（テストで確認）。
+// 分類ごとに「まとめて足す」ができる。when（旧・診断の条件）は、v1 のデータを移すときだけに使う
+export const TEMPLATE_GROUPS = [
+  { key: 'employee', label: '会社員の税金・手続き', note: '会社から給与をもらっている人',
+    ids: ['year-end-adjustment', 'resident-tax-notice-employee', 'tax-return-employee', 'insurance-certificate'] },
+  { key: 'self', label: '個人事業の税金・手続き', note: '個人事業・フリーランスの人',
+    ids: ['tax-return-self', 'consumption-tax-self', 'prepaid-income-tax', 'business-tax', 'resident-tax-self', 'nhi-notice-self', 'pension-prepay-self'] },
+  { key: 'furusato', label: 'ふるさと納税', ids: ['furusato-review', 'furusato-deadline', 'furusato-onestop', 'furusato-check-resident-tax'] },
+  { key: 'insurance', label: '保険', ids: ['insurance-annual'] },
+  { key: 'car', label: '車・免許', ids: ['car-tax', 'car-inspection', 'car-insurance', 'license-renewal'] },
+  { key: 'own', label: '住まい（持ち家）', ids: ['property-tax', 'home-fire-insurance'] },
+  { key: 'rent', label: '住まい（賃貸）', ids: ['rent-renewal', 'rent-fire-insurance'] },
+  { key: 'jobchange', label: '転職・退職するとき', note: '退職日を入れると、期限を計算します',
+    ids: ['job-resident-tax', 'job-withholding-slip', 'job-health-dependent', 'job-health-nhi', 'job-health-voluntary', 'job-pension', 'job-unemployment'] },
+  { key: 'move', label: '引っ越すとき', note: '引っ越し日を入れると、期限を計算します',
+    ids: ['move-out-notice', 'move-in-notice', 'move-mail-forwarding', 'move-rent-notice', 'move-license', 'move-car-registration'] },
+];
+
 export const TEMPLATES = [
   // ───── 税金（会社員）─────
   {
