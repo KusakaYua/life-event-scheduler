@@ -1,5 +1,6 @@
 // 手残りの試算（篩のアニメーション）。ライフプランタブに置く。
-// 年収（額面）を目盛りつきビーカーの砂に見立て、篩の段に順に注ぐ。各段に溜まる砂山＝その段で引かれるお金。
+// 年収（額面）を目盛りつきビーカーの砂に見立て、1段目の篩に全部注ぐ。各段は自分の分（引かれるお金）を砂山として残し、
+// 残りを網の下から次の段へ落とす（ビーカーから落ちるのは1段目だけ）。
 //   段1 社会保険料 → 段2 所得税・住民税 → （ここまでの残り＝手残り）→ 段3 消費税（手残りを全部使った場合の目安）→ 受け皿 実質の使える額
 // 給与所得控除・基礎控除などは「税を計算するときに差し引く分」で、お金そのものは減らない。砂山にはせず、段2の注記と内訳に出す。
 // 砂は全部同じ金色。計算は js/deduction.js（天引き概算）に任せ、ここは数字の組み立てと絵だけ。
@@ -48,7 +49,7 @@ const yen = n => `¥${Math.round(n).toLocaleString('ja-JP')}`;
 
 const SAND = '#E0B048';      // 砂の色（全部この色）
 const W = 380, H = 600;
-const BEAKER_AT = { x: 104, y: 104 }; // ビーカーの回転の中心（画面上の位置）
+const BEAKER_AT = { x: 82, y: 104 }; // ビーカーの回転の中心（画面上の位置）
 const BEAKER_C = { x: 45, y: 60 };    // ビーカーの回転の中心（ビーカー自身の座標）
 const TILT = 108;                     // 注ぐときの傾き（度）
 const FULL = 0.83;                    // 最初の砂の量（一番上の目盛り＝内側の高さの83%）
@@ -57,7 +58,9 @@ const TIERS_Y = [282, 378, 474];      // 篩の段
 const TRAY_Y = 566;                   // 受け皿
 const LABEL_X = 266, LABEL_W = 110;
 const G = 900;                        // 落ちる砂の重力（px/s²）
-const RATE = 110;                     // 1秒に出す粒の数
+const GRAINS = 200;                   // 額面ぜんぶを何粒で流すか
+const POUR_RATE = 130, DRAIN_RATE = 150; // 1秒に出す粒の数（ビーカーから／網の下から）
+const CX = 134;                       // 砂山の中心（篩の真ん中）
 
 // ビーカー自身の座標 → 画面上の座標
 function toWorld(lx, ly, deg) {
@@ -136,22 +139,18 @@ function buildScene(r) {
       s('rect', { width: 4, height: 4, fill: '#F7F7F5' }),
       s('path', { d: 'M0,0 L4,0 M0,0 L0,4', stroke: '#B9B7AF', 'stroke-width': 0.8 }))));
 
-  // 段の配置：落ちてくる砂の筋（streamX）に右の裾が掛かるように、砂山は少し左に置く
+  // 段の配置：砂山はどの段も同じ中心（CX）。ビーカーの注ぎ口から落ちる砂は1段目の砂山の上に落ちる
   const spout = toWorld(97, -5, TILT);
-  const streamX = spout.x + 14;
-  const tierAmounts = [
+  const tiers = [
     { name: '社会保険料', amount: r.social, y: TIERS_Y[0] },
     { name: '所得税・住民税', amount: r.incomeTax + r.residentTax, y: TIERS_Y[1] },
     { name: '消費税（目安）', amount: r.consumption, y: TIERS_Y[2] },
     { name: '実質の使える額', amount: r.spendable, y: TRAY_Y, tray: true },
-  ];
+  ].map(t => ({ ...t, content: 0 }));
   const plateL = 18, plateR = 250;
-  const tiers = tierAmounts.map(t => {
-    const frac = r.gross ? t.amount / r.gross : 0;
-    const w = Math.min(plateR - plateL - 16, 230 * Math.sqrt(frac));
-    const cx = Math.max(plateL + 8 + w / 2, Math.min(streamX - w * 0.22, plateR - 8 - w / 2));
-    return { ...t, w, hgt: Math.min(58, w * 0.3), cx, progress: 0, n: 0, absorbed: 0 };
-  });
+  // 砂山の大きさ：面積が量に比例（額面ぜんぶで幅いっぱい）
+  const widthOf = c => Math.min(plateR - plateL - 16, 216 * Math.sqrt(r.gross ? Math.max(0, c) / r.gross : 0));
+  const heightOf = c => Math.min(58, widthOf(c) * 0.3);
 
   // 篩・受け皿
   for (const t of tiers) svg.append(sieveShape(t.y, plateL, plateR, t.tray));
@@ -175,7 +174,7 @@ function buildScene(r) {
   const netLabel = label('手残り', yen(r.net));
   svg.append(grossLabel.el, ...tierLabels.map(l => l.el), netLabel.el);
   grossLabel.show();
-  netLabel.place(streamX + 3, TIERS_Y[1] + 24, TIERS_Y[1] + 5); // 段2を抜けた砂の筋から
+  netLabel.place(CX + 4, TIERS_Y[1] + 28, TIERS_Y[1] + 1); // 段2から段3へ落ちる砂から
 
   function setBeaker(deg, frac) {
     const tf = `translate(${BEAKER_AT.x} ${BEAKER_AT.y}) rotate(${deg}) translate(${-BEAKER_C.x} ${-BEAKER_C.y})`;
@@ -185,79 +184,82 @@ function buildScene(r) {
     const tick = toWorld(18, TOP_TICK_Y, deg);
     grossLabel.place(tick.x, tick.y, 22);
   }
-  function setPile(i, p) {
-    const t = tiers[i]; t.progress = p;
-    const k = Math.sqrt(Math.min(1, p));
-    piles[i].setAttribute('d', moundPath(t.cx, t.y - 2, t.w * k, t.hgt * k));
-    const done = p >= 1;
-    const top = t.y - 2 - t.hgt;
-    tierLabels[i].place(t.cx + t.w * 0.12, top + t.hgt * 0.35, t.y - 48);
-    tierLabels[i].show(done);
-    if (i === 1 && done) netLabel.show();
+  function drawPile(i) {
+    const t = tiers[i];
+    piles[i].setAttribute('d', moundPath(CX, t.y - 2, widthOf(t.content), heightOf(t.content)));
+  }
+  function showLabel(i) {
+    const t = tiers[i], w = widthOf(t.amount), hgt = heightOf(t.amount);
+    tierLabels[i].place(CX + w * 0.12, t.y - 2 - hgt * 0.65, t.y - 48);
+    tierLabels[i].show();
   }
 
   function finish() {
     setBeaker(TILT, 0);
-    tiers.forEach((_, i) => setPile(i, 1));
+    tiers.forEach((t, i) => { t.content = t.amount; drawPile(i); showLabel(i); });
     netLabel.show();
     grains.replaceChildren();
   }
 
-  // アニメーション本体
+  // アニメーション本体。ビーカー → 段1 → 段2 → 段3 → 受け皿 の順に、1か所ずつ流す。
+  // 各段は、自分の分（その段の金額）だけ残して、残りを網の下から次の段へ落とす
   function play() {
-    tiers.forEach((t, i) => { t.absorbed = 0; setPile(i, 0); });
+    tiers.forEach((t, i) => { t.content = 0; drawPile(i); tierLabels[i].show(false); });
     netLabel.show(false);
     grains.replaceChildren();
-    // 段ごとに出す粒の数：量に比例（0円の段は粒なし＝すぐ次へ）。最低でも少しは見えるように
-    tiers.forEach(t => { t.n = t.amount > 0 ? Math.max(8, Math.round(RATE * (0.35 + 1.5 * Math.sqrt(t.amount / r.gross)))) : 0; });
-    tiers.forEach((t, i) => { if (!t.n) setPile(i, 1); });
-    const total = tiers.reduce((a, t) => a + t.n, 0);
-    const TILT_MS = 900;
+    const flows = [
+      { from: -1, to: 0, amount: r.gross },                    // ビーカー → 段1（全部）
+      { from: 0, to: 1, amount: r.gross - r.social },          // 段1 → 段2
+      { from: 1, to: 2, amount: r.net },                       // 段2 → 段3（手残り）
+      { from: 2, to: 3, amount: r.spendable },                 // 段3 → 受け皿
+    ].map(f => { const n = f.amount > 0 ? Math.max(6, Math.round(GRAINS * f.amount / r.gross)) : 0; return { ...f, n, unit: n ? f.amount / n : 0 }; });
+    const TILT_MS = 900, GAP_MS = 280;
     const parts = [];
-    let emitted = 0, start = null, last = null, carry = 0;
+    let fi = 0, emitted = 0, start = null, last = null, carry = 0, waitUntil = TILT_MS;
 
-    function tierFor(k) { // k 番目に出す粒の行き先
-      let acc = 0;
-      for (let i = 0; i < tiers.length; i++) { acc += tiers[i].n; if (k < acc) return i; }
-      return tiers.length - 1;
+    function endFlow(f) { // 流し終えた：送り元は自分の分だけ残り、ラベルを出す
+      if (f.from >= 0) { tiers[f.from].content = tiers[f.from].amount; drawPile(f.from); showLabel(f.from); }
+      tiers[f.to].content = f.amount; drawPile(f.to);
+      if (f.to === 2) netLabel.show();
+      if (f.to === 3) showLabel(3);
+    }
+    function emit(f) {
+      const c = s('circle', { r: (1.1 + Math.random() * 1.1).toFixed(2) });
+      grains.append(c);
+      if (f.from < 0) {
+        parts.push({ el: c, to: f.to, unit: f.unit, x: spout.x + (Math.random() - 0.5) * 4, y: spout.y + 2, vx: 14 + Math.random() * 22, vy: 10 + Math.random() * 30 });
+      } else {
+        const src = tiers[f.from];
+        const spread = Math.max(6, widthOf(src.content) * 0.6);
+        parts.push({ el: c, to: f.to, unit: f.unit, x: CX + (Math.random() - 0.5) * spread, y: src.y + 13, vx: (Math.random() - 0.5) * 10, vy: 15 + Math.random() * 25 });
+        src.content -= f.unit; drawPile(f.from);
+      }
     }
     function frame(now) {
       if (!svg.isConnected) return;
       if (start == null) { start = now; last = now; }
       const t = now - start, dt = Math.min(0.05, (now - last) / 1000); last = now;
-      if (t < TILT_MS) {
-        const e = 1 - Math.pow(1 - t / TILT_MS, 3);
-        setBeaker(TILT * e, FULL);
-      } else {
-        // 粒を出す
-        carry += RATE * dt;
-        while (carry >= 1 && emitted < total) {
-          carry -= 1;
-          const dest = tierFor(emitted++);
-          const c = s('circle', { r: (1.1 + Math.random() * 1.1).toFixed(2) });
-          grains.append(c);
-          parts.push({ el: c, x: spout.x + (Math.random() - 0.5) * 4, y: spout.y + 2, vx: 18 + Math.random() * 26, vy: 10 + Math.random() * 30, dest, passed: 0 });
+      if (t < TILT_MS) setBeaker(TILT * (1 - Math.pow(1 - t / TILT_MS, 3)), FULL);
+      const f = flows[fi];
+      if (f && t >= waitUntil) {
+        carry += (f.from < 0 ? POUR_RATE : DRAIN_RATE) * dt;
+        while (carry >= 1 && emitted < f.n) { carry -= 1; emitted++; emit(f); }
+        if (f.from < 0) setBeaker(TILT, FULL * (1 - emitted / Math.max(1, f.n)));
+        if (emitted >= f.n && !parts.length) { // この流れの砂が全部落ち切ったら次へ
+          endFlow(f); fi++; emitted = 0; carry = 0; waitUntil = t + GAP_MS;
         }
-        setBeaker(TILT, FULL * (1 - emitted / Math.max(1, total)));
       }
-      // 粒を動かす
       for (let i = parts.length - 1; i >= 0; i--) {
-        const p = parts[i];
+        const p = parts[i], dest = tiers[p.to];
         p.vy += G * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-        const tier = tiers[p.passed];
-        if (p.passed === p.dest) {
-          if (p.y >= tier.y - 2 - tier.hgt * Math.sqrt(tier.progress) * 0.55) {
-            p.el.remove(); parts.splice(i, 1);
-            tier.absorbed++;
-            setPile(p.dest, tier.absorbed / tier.n);
-            continue;
-          }
-        } else if (p.y >= tier.y + 8) { // 網を抜ける：勢いが落ちて少し散る
-          p.passed++; p.vy *= 0.3; p.vx *= 0.35; p.x += (Math.random() - 0.5) * 6;
+        if (p.y >= dest.y - 2 - heightOf(dest.content) * 0.55) {
+          p.el.remove(); parts.splice(i, 1);
+          dest.content += p.unit; drawPile(p.to);
+          continue;
         }
         p.el.setAttribute('cx', p.x.toFixed(1)); p.el.setAttribute('cy', p.y.toFixed(1));
       }
-      if (emitted < total || parts.length || t < TILT_MS) requestAnimationFrame(frame);
+      if (fi < flows.length || parts.length) requestAnimationFrame(frame);
       else finish();
     }
     requestAnimationFrame(frame);
