@@ -13,6 +13,9 @@ import { load, save, wipe, defaultState, defaultProfile, toBackup, fromBackup, n
 import { daysBetween, todayIso } from './dates.js';
 import { h, toast, armedButton, openSheet, download, vest, bubble, tabIcon } from './dom.js';
 import { viewPlanSummary } from './plan-summary.js';
+import { sieveCard } from './sieve.js';
+import { ageAt } from './lifeplan.js';
+import { SALARY_BANDS, DIAGNOSIS_INCOME_TO_BAND } from '../data/lifeplan.js';
 
 let storage;
 try { storage = window.localStorage; } catch { storage = null; }
@@ -435,9 +438,21 @@ function viewPayments() {
 
 // ───────────────── ライフプラン（概算ページは plan-summary.js）・読み物（入口だけ）─────────────────
 
+// 手残りの試算（篩）。年収の初期値は、ライフプランの主業給与 → 診断の年収帯 → 450万円 の順に使う
+function takeHomeCard() {
+  const self = state.lifeplan.people.find(p => p.relation === 'self');
+  const repOf = v => SALARY_BANDS.find(b => b.value === v)?.rep ?? null;
+  const defaultGross = repOf(self?.incomes?.salaryMain) ?? repOf(DIAGNOSIS_INCOME_TO_BAND[state.profile.income]) ?? 4_500_000;
+  return sieveCard({
+    defaultGross, year: THIS_YEAR, age: self?.birth ? ageAt(self.birth, THIS_YEAR) : null,
+    prefecture: self?.prefecture || null, prefectureLabel: self?.prefecture ? `${self.prefecture}の料率` : null,
+  });
+}
+
 function viewPlan() {
   return [
     ...viewPlanSummary({ state, commit, ctx, today: TODAY, render }),
+    takeHomeCard(),
     h('section', { class: 'list-card soon-list' },
       h('div', { class: 'list-head' }, h('h2', null, 'これから')),
       comingSoon('貯蓄モード（目標と年払いの月割り）'),

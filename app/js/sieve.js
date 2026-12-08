@@ -1,0 +1,329 @@
+// 手残りの試算（篩のアニメーション）。ライフプランタブに置く。
+// 年収（額面）を目盛りつきビーカーの砂に見立て、篩の段に順に注ぐ。各段に溜まる砂山＝その段で引かれるお金。
+//   段1 社会保険料 → 段2 所得税・住民税 → （ここまでの残り＝手残り）→ 段3 消費税（手残りを全部使った場合の目安）→ 受け皿 実質の使える額
+// 給与所得控除・基礎控除などは「税を計算するときに差し引く分」で、お金そのものは減らない。砂山にはせず、段2の注記と内訳に出す。
+// 砂は全部同じ金色。計算は js/deduction.js（天引き概算）に任せ、ここは数字の組み立てと絵だけ。
+// 動きを減らす設定（prefers-reduced-motion）の人と、一度流した金額は、最後の状態をすぐ出す。
+
+import { estimateDeductions } from './deduction.js';
+import { parseYen } from './money.js';
+import { h } from './dom.js';
+
+export const CONSUMPTION_TAX_RATE = 0.10;
+
+/**
+ * 給与だけの1人・1年ぶんの手残り（独身・配偶者控除や扶養控除なしの前提）
+ * @returns {{gross, social, incomeTax, residentTax, net, consumption, spendable, taxBase}}
+ */
+export function takeHomeSteps({ gross, year, age = 35, prefecture = null }) {
+  const g = Math.max(0, Math.round(gross || 0));
+  const d = estimateDeductions({ year, age, incomes: { salaryMain: g }, prefecture });
+  const social = g > 0 ? d.social.total : 0;
+  const incomeTax = d.incomeTax.amount, residentTax = d.residentTax.amount;
+  const net = g - social - incomeTax - residentTax;
+  // 手残りを全部「税込み10%」の買い物に使った場合に含まれる消費税（税込み額 × 10/110）
+  const consumption = Math.floor((net * CONSUMPTION_TAX_RATE) / (1 + CONSUMPTION_TAX_RATE));
+  const itd = d.incomeTax.deductions;
+  return {
+    gross: g, social, incomeTax, residentTax, net, consumption, spendable: net - consumption,
+    taxBase: {
+      salaryDeduction: g - d.income.salaryIncome,    // 給与所得控除
+      socialDeduction: itd.social,                   // 社会保険料控除
+      basicEtc: itd.basic + itd.spouse + itd.dependents, // 基礎控除など
+      taxable: d.incomeTax.taxable,                  // 課税所得（所得税）
+    },
+  };
+}
+
+// ───────────────── 絵 ─────────────────
+
+const NS = 'http://www.w3.org/2000/svg';
+function s(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const yen = n => `¥${Math.round(n).toLocaleString('ja-JP')}`;
+
+const SAND = '#E0B048';      // 砂の色（全部この色）
+const W = 380, H = 600;
+const BEAKER_AT = { x: 104, y: 104 }; // ビーカーの回転の中心（画面上の位置）
+const BEAKER_C = { x: 45, y: 60 };    // ビーカーの回転の中心（ビーカー自身の座標）
+const TILT = 108;                     // 注ぐときの傾き（度）
+const FULL = 0.83;                    // 最初の砂の量（一番上の目盛り＝内側の高さの83%）
+const TOP_TICK_Y = 20;                // 一番上の目盛り（ビーカー自身の座標）
+const TIERS_Y = [282, 378, 474];      // 篩の段
+const TRAY_Y = 566;                   // 受け皿
+const LABEL_X = 266, LABEL_W = 110;
+const G = 900;                        // 落ちる砂の重力（px/s²）
+const RATE = 110;                     // 1秒に出す粒の数
+
+// ビーカー自身の座標 → 画面上の座標
+function toWorld(lx, ly, deg) {
+  const r = (deg * Math.PI) / 180, dx = lx - BEAKER_C.x, dy = ly - BEAKER_C.y;
+  return { x: BEAKER_AT.x + dx * Math.cos(r) - dy * Math.sin(r), y: BEAKER_AT.y + dx * Math.sin(r) + dy * Math.cos(r) };
+}
+const INNER = [[1, 0], [89, 0], [89, 119], [1, 119]];
+const INNER_AREA = 88 * 119;
+
+// 多角形のうち y >= level（水平な砂の面より下）の部分
+function clipBelow(poly, level) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const ain = a.y >= level, bin = b.y >= level;
+    if (ain) out.push(a);
+    if (ain !== bin) { const t = (level - a.y) / (b.y - a.y); out.push({ x: a.x + (b.x - a.x) * t, y: level }); }
+  }
+  return out;
+}
+const areaOf = p => Math.abs(p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q.x * r.y - r.x * q.y; }, 0)) / 2;
+
+// 傾けたビーカーの中の砂（量 frac のとき、面は水平）
+function sandPolygon(deg, frac) {
+  if (frac <= 0.001) return [];
+  const poly = INNER.map(([x, y]) => toWorld(x, y, deg));
+  const target = INNER_AREA * frac;
+  let lo = Math.min(...poly.map(p => p.y)), hi = Math.max(...poly.map(p => p.y));
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (areaOf(clipBelow(poly, mid)) > target) lo = mid; else hi = mid; }
+  return clipBelow(poly, (lo + hi) / 2);
+}
+
+function moundPath(cx, baseY, w, hgt) {
+  if (w < 1) return '';
+  const l = cx - w / 2, r = cx + w / 2, top = baseY - hgt;
+  return `M${l},${baseY} C${cx - w / 4},${baseY} ${cx - w / 7},${top} ${cx},${top} C${cx + w / 7},${top} ${cx + w / 4},${baseY} ${r},${baseY} Z`;
+}
+
+function sieveShape(y, x0, x1, solid) {
+  return s('g', null,
+    solid
+      ? s('path', { d: `M${x0 + 10},${y + 2} L${x1 - 10},${y + 2} L${x1 - 22},${y + 14} L${x0 + 22},${y + 14} Z`, fill: '#ECE9E1', stroke: '#9C998F', 'stroke-width': 1.2 })
+      : s('path', { d: `M${x0 + 14},${y + 2} L${x1 - 14},${y + 2} L${x1 - 22},${y + 13} L${x0 + 22},${y + 13} Z`, fill: 'url(#sieve-mesh)', stroke: '#9C998F', 'stroke-width': 1.2 }),
+    s('line', { x1: x0, y1: y, x2: x1, y2: y, stroke: '#8F8C82', 'stroke-width': 5, 'stroke-linecap': 'round' }));
+}
+
+function label(name, amount) {
+  const g = s('g', { opacity: 0 });
+  const line = s('polyline', { fill: 'none', stroke: '#9A9A9A', 'stroke-width': 1.2 });
+  const box = s('g', null,
+    s('rect', { x: LABEL_X, y: 0, width: LABEL_W, height: 38, rx: 5, fill: '#F5F5F2', stroke: '#BDBDBD' }),
+    s('text', { x: LABEL_X + 8, y: 14, 'font-size': 10, fill: '#6B6B6B' }, name),
+    s('text', { x: LABEL_X + 8, y: 31, 'font-size': 14, 'font-weight': 700, fill: '#333333' }, amount));
+  const dot = s('circle', { r: 2.2, fill: '#9A9A9A' });
+  g.append(line, dot, box);
+  return {
+    el: g,
+    // (fx,fy) から箱の左の中央へ引き出し線を引く。箱の縦位置は boxY
+    place(fx, fy, boxY) {
+      box.setAttribute('transform', `translate(0 ${boxY})`);
+      const ty = boxY + 19, bend = Math.min(LABEL_X - 10, Math.max(fx + 10, LABEL_X - 34));
+      line.setAttribute('points', `${fx},${fy} ${bend},${ty} ${LABEL_X},${ty}`);
+      dot.setAttribute('cx', fx); dot.setAttribute('cy', fy);
+    },
+    show(on = true) { g.setAttribute('opacity', on ? 1 : 0); },
+  };
+}
+
+const played = new Set(); // 流し終えた金額（再描画のたびに流し直さない）
+
+function buildScene(r) {
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'sieve-svg', role: 'img',
+    'aria-label': `年収（額面）${yen(r.gross)} から、社会保険料 ${yen(r.social)}、所得税・住民税 ${yen(r.incomeTax + r.residentTax)} を引いた手残りは ${yen(r.net)}。そこから消費税の目安 ${yen(r.consumption)} を引くと ${yen(r.spendable)}。` });
+  svg.append(s('defs', null,
+    s('pattern', { id: 'sieve-mesh', width: 4, height: 4, patternUnits: 'userSpaceOnUse' },
+      s('rect', { width: 4, height: 4, fill: '#F7F7F5' }),
+      s('path', { d: 'M0,0 L4,0 M0,0 L0,4', stroke: '#B9B7AF', 'stroke-width': 0.8 }))));
+
+  // 段の配置：落ちてくる砂の筋（streamX）に右の裾が掛かるように、砂山は少し左に置く
+  const spout = toWorld(97, -5, TILT);
+  const streamX = spout.x + 14;
+  const tierAmounts = [
+    { name: '社会保険料', amount: r.social, y: TIERS_Y[0] },
+    { name: '所得税・住民税', amount: r.incomeTax + r.residentTax, y: TIERS_Y[1] },
+    { name: '消費税（目安）', amount: r.consumption, y: TIERS_Y[2] },
+    { name: '実質の使える額', amount: r.spendable, y: TRAY_Y, tray: true },
+  ];
+  const plateL = 18, plateR = 250;
+  const tiers = tierAmounts.map(t => {
+    const frac = r.gross ? t.amount / r.gross : 0;
+    const w = Math.min(plateR - plateL - 16, 230 * Math.sqrt(frac));
+    const cx = Math.max(plateL + 8 + w / 2, Math.min(streamX - w * 0.22, plateR - 8 - w / 2));
+    return { ...t, w, hgt: Math.min(58, w * 0.3), cx, progress: 0, n: 0, absorbed: 0 };
+  });
+
+  // 篩・受け皿
+  for (const t of tiers) svg.append(sieveShape(t.y, plateL, plateR, t.tray));
+
+  // ビーカー（ガラス）
+  // ガラスの地は砂の後ろ、縁・目盛り・光は砂の手前（砂の色を薄めない）
+  const BODY = 'M-5,-4 L0,0 L0,112 Q0,120 8,120 L82,120 Q90,120 90,112 L90,2 L98,-6';
+  const glass = s('path', { d: BODY, fill: '#EEF1F1' });
+  const beaker = s('g', null,
+    s('path', { d: BODY, fill: 'none', stroke: '#A9AEAE', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }),
+    [20, 40, 60, 80, 100].map(y => s('line', { x1: 2, y1: y, x2: y === TOP_TICK_Y ? 18 : 12, y2: y, stroke: '#7D8383', 'stroke-width': 1.6 })),
+    s('path', { d: 'M8,8 L8,104', stroke: '#FFFFFF', 'stroke-width': 3, 'stroke-opacity': 0.6, 'stroke-linecap': 'round' }));
+  const sand = s('polygon', { fill: SAND });
+  const grains = s('g', { fill: SAND });
+  const piles = tiers.map(() => s('path', { fill: SAND }));
+  svg.append(glass, sand, beaker, grains, ...piles);
+
+  // 引き出し線とラベル
+  const grossLabel = label('額面（年収）', yen(r.gross));
+  const tierLabels = tiers.map(t => label(t.name, yen(t.amount)));
+  const netLabel = label('手残り', yen(r.net));
+  svg.append(grossLabel.el, ...tierLabels.map(l => l.el), netLabel.el);
+  grossLabel.show();
+  netLabel.place(streamX + 3, TIERS_Y[1] + 24, TIERS_Y[1] + 5); // 段2を抜けた砂の筋から
+
+  function setBeaker(deg, frac) {
+    const tf = `translate(${BEAKER_AT.x} ${BEAKER_AT.y}) rotate(${deg}) translate(${-BEAKER_C.x} ${-BEAKER_C.y})`;
+    glass.setAttribute('transform', tf);
+    beaker.setAttribute('transform', `translate(${BEAKER_AT.x} ${BEAKER_AT.y}) rotate(${deg}) translate(${-BEAKER_C.x} ${-BEAKER_C.y})`);
+    sand.setAttribute('points', sandPolygon(deg, frac).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+    const tick = toWorld(18, TOP_TICK_Y, deg);
+    grossLabel.place(tick.x, tick.y, 22);
+  }
+  function setPile(i, p) {
+    const t = tiers[i]; t.progress = p;
+    const k = Math.sqrt(Math.min(1, p));
+    piles[i].setAttribute('d', moundPath(t.cx, t.y - 2, t.w * k, t.hgt * k));
+    const done = p >= 1;
+    const top = t.y - 2 - t.hgt;
+    tierLabels[i].place(t.cx + t.w * 0.12, top + t.hgt * 0.35, t.y - 48);
+    tierLabels[i].show(done);
+    if (i === 1 && done) netLabel.show();
+  }
+
+  function finish() {
+    setBeaker(TILT, 0);
+    tiers.forEach((_, i) => setPile(i, 1));
+    netLabel.show();
+    grains.replaceChildren();
+  }
+
+  // アニメーション本体
+  function play() {
+    tiers.forEach((t, i) => { t.absorbed = 0; setPile(i, 0); });
+    netLabel.show(false);
+    grains.replaceChildren();
+    // 段ごとに出す粒の数：量に比例（0円の段は粒なし＝すぐ次へ）。最低でも少しは見えるように
+    tiers.forEach(t => { t.n = t.amount > 0 ? Math.max(8, Math.round(RATE * (0.35 + 1.5 * Math.sqrt(t.amount / r.gross)))) : 0; });
+    tiers.forEach((t, i) => { if (!t.n) setPile(i, 1); });
+    const total = tiers.reduce((a, t) => a + t.n, 0);
+    const TILT_MS = 900;
+    const parts = [];
+    let emitted = 0, start = null, last = null, carry = 0;
+
+    function tierFor(k) { // k 番目に出す粒の行き先
+      let acc = 0;
+      for (let i = 0; i < tiers.length; i++) { acc += tiers[i].n; if (k < acc) return i; }
+      return tiers.length - 1;
+    }
+    function frame(now) {
+      if (!svg.isConnected) return;
+      if (start == null) { start = now; last = now; }
+      const t = now - start, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (t < TILT_MS) {
+        const e = 1 - Math.pow(1 - t / TILT_MS, 3);
+        setBeaker(TILT * e, FULL);
+      } else {
+        // 粒を出す
+        carry += RATE * dt;
+        while (carry >= 1 && emitted < total) {
+          carry -= 1;
+          const dest = tierFor(emitted++);
+          const c = s('circle', { r: (1.1 + Math.random() * 1.1).toFixed(2) });
+          grains.append(c);
+          parts.push({ el: c, x: spout.x + (Math.random() - 0.5) * 4, y: spout.y + 2, vx: 18 + Math.random() * 26, vy: 10 + Math.random() * 30, dest, passed: 0 });
+        }
+        setBeaker(TILT, FULL * (1 - emitted / Math.max(1, total)));
+      }
+      // 粒を動かす
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.vy += G * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        const tier = tiers[p.passed];
+        if (p.passed === p.dest) {
+          if (p.y >= tier.y - 2 - tier.hgt * Math.sqrt(tier.progress) * 0.55) {
+            p.el.remove(); parts.splice(i, 1);
+            tier.absorbed++;
+            setPile(p.dest, tier.absorbed / tier.n);
+            continue;
+          }
+        } else if (p.y >= tier.y + 8) { // 網を抜ける：勢いが落ちて少し散る
+          p.passed++; p.vy *= 0.3; p.vx *= 0.35; p.x += (Math.random() - 0.5) * 6;
+        }
+        p.el.setAttribute('cx', p.x.toFixed(1)); p.el.setAttribute('cy', p.y.toFixed(1));
+      }
+      if (emitted < total || parts.length || t < TILT_MS) requestAnimationFrame(frame);
+      else finish();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  return { svg, play, finish };
+}
+
+/**
+ * 手残りの試算のカード
+ * @param {object} o
+ * @param {number} o.defaultGross  年収の初期値（ライフプランの主業給与・診断の年収帯から）
+ * @param {number} o.year
+ * @param {number|null} o.age      年齢（わからなければ null。40歳未満として計算）
+ * @param {string|null} o.prefecture
+ * @param {string|null} o.prefectureLabel
+ */
+let grossInput = null; // 入力し直した額（再描画しても保つ）
+export function sieveCard({ defaultGross, year, age, prefecture, prefectureLabel }) {
+  const gross = grossInput ?? defaultGross;
+  const r = takeHomeSteps({ gross, year, age: age ?? 35, prefecture });
+  const scene = buildScene(r);
+  const wrap = h('div', { class: 'sieve-wrap' }, scene.svg);
+  const key = `${r.gross}:${year}:${age}:${prefecture}`;
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (reduce || played.has(key) || r.gross <= 0) scene.finish();
+  else {
+    scene.finish(); // 見える前は最後の状態にしておき、画面に入ったら流す
+    const start = () => { played.add(key); scene.play(); };
+    if (typeof IntersectionObserver === 'function') {
+      const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); start(); } }, { threshold: 0.35 });
+      queueMicrotask(() => io.observe(wrap));
+    } else queueMicrotask(start);
+  }
+
+  const input = h('input', { type: 'text', inputmode: 'numeric', value: r.gross.toLocaleString('ja-JP'), autocomplete: 'off', 'aria-label': '年収（額面・税込み）' });
+  const err = h('span', { class: 'field-hint' });
+  const apply = () => {
+    const v = parseYen(input.value);
+    if (v == null || v <= 0 || v > 1_000_000_000) { err.textContent = '1円以上の金額を半角か全角の数字で入れてください'; return; }
+    grossInput = v;
+    const next = sieveCard({ defaultGross, year, age, prefecture, prefectureLabel });
+    card.replaceWith(next);
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+
+  const row = (name, amount, cls) => h('div', { class: `sieve-row ${cls || ''}` }, h('span', null, name), h('span', { class: 'sieve-amt' }, amount));
+  const card = h('section', { class: 'list-card sieve-card' },
+    h('div', { class: 'list-head' }, h('h2', null, '手残りの試算')),
+    h('p', { class: 'list-note' }, '年収（額面）を砂に見立てて、社会保険料と税金の篩に順に通します。各段に溜まった砂が、引かれるお金です。'),
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, '年収（額面・税込み・賞与込み）'),
+      h('div', { class: 'sieve-input' }, input, h('button', { type: 'button', class: 'btn-ghost', onclick: apply }, '試算する')), err),
+    wrap,
+    h('button', { type: 'button', class: 'btn-mini sieve-replay', onclick: () => scene.play() }, 'もう一度流す'),
+    h('div', { class: 'sieve-list' },
+      row('額面（年収）', yen(r.gross), 'is-total'),
+      row('社会保険料', `−${yen(r.social)}`),
+      row('所得税', `−${yen(r.incomeTax)}`),
+      row('住民税', `−${yen(r.residentTax)}`),
+      row('手残り', yen(r.net), 'is-total'),
+      row('消費税（手残りを全部使ったときの目安）', `−${yen(r.consumption)}`),
+      row('実質の使える額', yen(r.spendable), 'is-total')),
+    h('p', { class: 'sieve-note' },
+      `税は、額面から「給与所得控除 ${yen(r.taxBase.salaryDeduction)}・社会保険料控除 ${yen(r.taxBase.socialDeduction)}・基礎控除など ${yen(r.taxBase.basicEtc)}」を差し引いた課税所得 ${yen(r.taxBase.taxable)}（所得税）にかかります。控除は税を計算するときに引く分で、お金そのものは減らないため、砂山にはしていません。`),
+    h('p', { class: 'sieve-note' },
+      `前提：会社員の給与だけ・独身（配偶者控除・扶養控除なし）・${age != null ? `${age}歳` : '40歳未満'}・${year}年の料率・健康保険は${prefectureLabel || '標準の料率'}。住民税は同じ年の所得で概算。消費税は手残りを全部税込み10%の買い物に使った場合の目安で、食品（8%）・家賃（非課税）・貯蓄に回す分があれば実際はもっと少なくなります。`));
+  return card;
+}

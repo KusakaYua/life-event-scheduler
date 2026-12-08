@@ -261,3 +261,16 @@ textarea { resize: vertical; }
 .plan-band-list { margin: 0; padding-left: 1.2em; color: var(--c-muted); }
 /* 内訳の行見出しは長い（「名前・収入源：社会保険料」）ので、省略せず折り返して全部見せる */
 .plan-sub th[scope="row"] { white-space: normal; text-overflow: clip; line-height: 1.35; min-width: 128px; max-width: 144px; }
+
+/* ── 手残りの試算（篩のアニメーション・js/sieve.js）── */
+.sieve-card > .field, .sieve-card > .sieve-wrap, .sieve-card > .sieve-list, .sieve-card > .sieve-note { margin: 0 var(--sp-3) var(--sp-2); }
+.sieve-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
+.sieve-input input { min-height: var(--row-h); padding: 0 var(--sp-2); border: 1px solid var(--c-line); border-radius: var(--radius); text-align: right; }
+.sieve-wrap { max-width: 400px; margin-inline: auto !important; }
+.sieve-svg { display: block; width: 100%; height: auto; }
+.sieve-replay { display: block; margin: 0 var(--sp-3) var(--sp-2) auto; }
+.sieve-list { border-top: 1px solid var(--c-line); }
+.sieve-row { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-title); border-bottom: 1px solid var(--c-line); }
+.sieve-row.is-total { font-weight: 700; }
+.sieve-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sieve-note { font-size: var(--fs-sub); color: var(--c-muted); }
