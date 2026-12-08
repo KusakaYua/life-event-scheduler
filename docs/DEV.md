@@ -30,12 +30,12 @@ npm test           # = node --test（Node 20以上。計算ロジックの検算
 | `app/js/lifeplan.js` | **ライフプラン集計の処理**（年ごとの額面・天引き・手取り・支出・残高。冒頭に集計の決まり） | 計算の仕様が変わるとき。必ずテストも直す |
 | `app/js/plan-summary.js` | **概算ページの処理**（ライフプランタブの画面。入力はざっと、表は自動概算） | 自由に。計算は書かない（上の2つに任せる） |
 | `app/js/plan.js` | 無料／有料の上限（カスタム5件など） | 料金の線引きが決まったとき |
-| `app/js/state.js` | 保存データの形・バックアップ形式 | 形を変えるなら `SCHEMA_VERSION` を上げて移行を書く |
+| `app/js/state.js` | 保存データの形・バックアップ形式・全削除（`wipe`：アプリ名 `okane-no-shitsuji:` で始まるキーを全部消す） | 形を変えるなら `SCHEMA_VERSION` を上げて移行を書く |
 | `app/js/main.js` / `dom.js` | 画面 | 自由に |
 | `app/css/style.css` | 見た目（DADS基準＋差し色） | 自由に。色は `:root` の変数で |
 | `app/sw.js` | オフライン用キャッシュ | ファイルを足したら `SHELL` に追加し `CACHE` の版を上げる（漏れは `tests/deploy.test.js` が検知） |
 | `app/_headers` / `wrangler.toml` | Cloudflare Pages の設定（CSP・キャッシュ・出力先） | 外部の読み込みを足すときは CSP も直す。手順は `docs/DEPLOY.md` |
-| `app/icons/` | アイコン（SVG が元、PNG は `tools/make-icons.sh` で書き出し） | SVG を直したら PNG も書き出す |
+| `app/icons/`・`app/favicon.ico` | アイコン（元絵は `tools/icon-source.webp`。PNG/ICO は `python tools/make-icons.py` で切り抜き・サイズ展開。要 Pillow） | 元絵を差し替えたら書き出してコミット |
 | `muse/` `claude/` | 試作2本（統合元。履歴として残す） | 触らない |
 
 ## 設計の決まりごと

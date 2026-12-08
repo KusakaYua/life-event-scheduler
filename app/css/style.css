@@ -77,13 +77,15 @@ a { color: var(--c-green); }
 
 /* ── ボタン ── */
 .icon-btn { border: 0; background: none; width: var(--row-h); height: var(--row-h); font-size: 20px; cursor: pointer; color: var(--c-text); }
-.btn-primary, .btn-ghost, .btn-danger, .btn-mini {
+.btn-primary, .btn-ghost, .btn-danger, .btn-danger-fill, .btn-mini {
   min-height: var(--row-h); padding: 0 var(--sp-3); border-radius: var(--radius); cursor: pointer; font-weight: 700;
 }
 .btn-primary { background: var(--c-green); color: #fff; border: 1px solid var(--c-green); }
 .btn-primary:disabled { opacity: .4; cursor: not-allowed; }
 .btn-ghost { background: var(--c-bg); color: var(--c-green); border: 1px solid var(--c-green); }
 .btn-danger { background: var(--c-bg); color: var(--c-danger); border: 1px solid var(--c-danger); }
+.btn-danger-fill { background: var(--c-danger); color: #fff; border: 1px solid var(--c-danger); }
+.wipe-list { margin: 0; padding-left: 1.4em; }
 .btn-mini { min-height: 32px; padding: 0 var(--sp-2); font-size: var(--fs-sub); font-weight: 400; background: var(--c-bg); color: var(--c-text); border: 1px solid var(--c-border); }
 .btn-mini[data-armed="1"], .btn-danger[data-armed="1"], .btn-ghost[data-armed="1"] { color: #fff; background: var(--c-danger); border-color: var(--c-danger); }
 .btn-block { width: 100%; }
@@ -273,6 +275,19 @@ textarea { resize: vertical; }
 .plan-band-list { margin: 0; padding-left: 1.2em; color: var(--c-muted); }
 /* 内訳の行見出しは長い（「名前・収入源：社会保険料」）ので、省略せず折り返して全部見せる */
 .plan-sub th[scope="row"] { white-space: normal; text-overflow: clip; line-height: 1.35; min-width: 128px; max-width: 144px; }
+
+/* ── 手残りの試算（篩のアニメーション・js/sieve.js）── */
+.sieve-card > .field, .sieve-card > .sieve-wrap, .sieve-card > .sieve-list, .sieve-card > .sieve-note { margin: 0 var(--sp-3) var(--sp-2); }
+.sieve-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
+.sieve-input input { min-height: var(--row-h); padding: 0 var(--sp-2); border: 1px solid var(--c-line); border-radius: var(--radius); text-align: right; }
+.sieve-wrap { max-width: 400px; margin-inline: auto !important; }
+.sieve-svg { display: block; width: 100%; height: auto; }
+.sieve-replay { display: block; margin: 0 var(--sp-3) var(--sp-2) auto; }
+.sieve-list { border-top: 1px solid var(--c-line); }
+.sieve-row { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-title); border-bottom: 1px solid var(--c-line); }
+.sieve-row.is-total { font-weight: 700; }
+.sieve-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sieve-note { font-size: var(--fs-sub); color: var(--c-muted); }
 
 /* ── 定期払いの確認（ホーム） ── */
 .card-check { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-left: 4px solid var(--c-green); }

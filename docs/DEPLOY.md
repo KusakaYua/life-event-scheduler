@@ -34,6 +34,7 @@ npx wrangler pages deploy          # wrangler.toml の pages_build_output_dir（
 - 一度開けば電波がなくても開ける（Service Worker）
 - **データは端末のブラウザの中だけ**（localStorage）。サーバーには送らない。機種変更・ブラウザのデータ削除の前に、設定から**バックアップを書き出す**
   - iPhone のホーム画面アプリと Safari は保存場所が別。どちらか片方で使う
+  - 設定の一番下の **データを全て削除** で、この端末のデータを全部消して最初の診断に戻せる（確認を挟む。元に戻せない）
 
 ## 公開まわりのファイル
 
@@ -41,7 +42,7 @@ npx wrangler pages deploy          # wrangler.toml の pages_build_output_dir（
 |---|---|
 | `app/_headers` | セキュリティヘッダー（CSP など）とキャッシュ指定。Cloudflare Pages が読む（配信はされない） |
 | `wrangler.toml` | 直接デプロイ用の設定（出力ディレクトリ = `app`） |
-| `app/icons/*.png` | ホーム画面・古いブラウザ用。`tools/make-icons.sh` で SVG から書き出す |
+| `app/icons/*.png`・`app/favicon.ico` | ファビコン・ホーム画面用。`python tools/make-icons.py` で元絵 `tools/icon-source.webp` から書き出す |
 | `tests/deploy.test.js` | SW のキャッシュ漏れ・参照切れ・CSP で止まる書き方を検知 |
 
 ## 更新を出すとき

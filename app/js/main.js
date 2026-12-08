@@ -9,14 +9,17 @@ import {
 import { buildIcs } from './ics.js';
 import { parseYen, formatYen, furusatoSummary, furusatoForYear, ONESTOP_MAX_CITIES } from './money.js';
 import { canAddCustom, customLimit } from './plan.js';
-import { load, save, defaultProfile, toBackup, fromBackup, newId } from './state.js';
+import { load, save, wipe, defaultState, defaultProfile, toBackup, fromBackup, newId } from './state.js';
 import { daysBetween, todayIso } from './dates.js';
 import { h, toast, armedButton, openSheet, download, vest, bubble, tabIcon } from './dom.js';
 import { viewPlanSummary } from './plan-summary.js';
+import { sieveCard } from './sieve.js';
+import { ageAt } from './lifeplan.js';
+import { SALARY_BANDS, DIAGNOSIS_INCOME_TO_BAND } from '../data/lifeplan.js';
 
 let storage;
 try { storage = window.localStorage; } catch { storage = null; }
-const memoryStorage = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = v; } };
+const memoryStorage = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = v; }, removeItem(k) { delete this._d[k]; } };
 storage = storage || memoryStorage;
 
 let state = load(storage);
@@ -507,9 +510,21 @@ function viewPayments() {
 
 // ───────────────── ライフプラン（概算ページは plan-summary.js）・読み物（入口だけ）─────────────────
 
+// 手残りの試算（篩）。年収の初期値は、ライフプランの主業給与 → 診断の年収帯 → 450万円 の順に使う
+function takeHomeCard() {
+  const self = state.lifeplan.people.find(p => p.relation === 'self');
+  const repOf = v => SALARY_BANDS.find(b => b.value === v)?.rep ?? null;
+  const defaultGross = repOf(self?.incomes?.salaryMain) ?? repOf(DIAGNOSIS_INCOME_TO_BAND[state.profile.income]) ?? 4_500_000;
+  return sieveCard({
+    defaultGross, year: THIS_YEAR, age: self?.birth ? ageAt(self.birth, THIS_YEAR) : null,
+    prefecture: self?.prefecture || null, prefectureLabel: self?.prefecture ? `${self.prefecture}の料率` : null,
+  });
+}
+
 function viewPlan() {
   return [
     ...viewPlanSummary({ state, commit, ctx, today: TODAY, render }),
+    takeHomeCard(),
     h('section', { class: 'list-card soon-list' },
       h('div', { class: 'list-head' }, h('h2', null, 'これから')),
       comingSoon('貯蓄モード（目標と年払いの月割り）'),
@@ -589,8 +604,36 @@ function viewSettings() {
       h('div', { class: 'list-head' }, h('h2', null, 'プラン')),
       h('p', { class: 'list-note' }, `無料版 ・ 自分の項目 ${state.customs.length}／${customLimit(state.plan)}件`),
       comingSoon('有料版（ライト・月100円）')),
+    h('section', { class: 'list-card' },
+      h('div', { class: 'list-head' }, h('h2', null, 'データを全て削除')),
+      h('p', { class: 'list-note' }, 'この端末に保存した、このアプリのデータを全部消して、最初の診断に戻ります。'),
+      h('button', { type: 'button', class: 'btn-danger btn-block', onclick: openWipeSheet }, 'データを全て削除')),
     h('p', { class: 'muted' }, `掲載内容は一般的な情報提供です。投資助言・保険の募集は行いません。項目の内容は${TEMPLATE_META.asOf}時点のもので、実際の期限は通知書・勤務先・自治体で確認してください。`),
   ];
+}
+
+// 全削除は元に戻せないので、何が消えるかとバックアップの案内を見せてから実行する
+function openWipeSheet() {
+  const dlg = openSheet('データを全て削除', [
+    h('p', null, 'この端末に保存した次のデータを、全部消します。消したデータは元に戻せません。'),
+    h('ul', { class: 'wipe-list' },
+      ['診断の答え', '項目ごとの設定（日付・金額・通知・使わない項目）と自分の項目', '払った（済んだ）チェック',
+        'ふるさと納税の記録・支払いメモ', 'ライフプラン表の入力'].map(t => h('li', null, t))),
+    h('p', { class: 'muted' }, '残しておきたいときは、先にバックアップを書き出してください。書き出したファイルは「読み込む」で戻せます。'),
+    h('div', { class: 'sheet-actions' },
+      h('button', { type: 'button', class: 'btn-ghost', onclick: () => {
+        download(JSON.stringify(toBackup(state), null, 2), `okane-no-shitsuji-${TODAY}.json`, 'application/json');
+      } }, '先にバックアップを書き出す'),
+      h('button', { type: 'button', class: 'btn-danger-fill', onclick: () => {
+        if (!wipe(storage)) { toast('削除できませんでした。ブラウザの設定を確認してください'); return; }
+        state = defaultState();
+        Object.assign(ui, { tab: 'diagnosis', year: THIS_YEAR, month: THIS_MONTH, listTab: 'year', furuYear: THIS_YEAR, justGenerated: null });
+        dlg.close();
+        render();
+        toast('データを全て削除しました');
+      } }, '全て削除する'),
+      h('button', { type: 'button', class: 'btn-ghost', onclick: () => dlg.close() }, 'やめる')),
+  ]);
 }
 
 function importBackup(input) {

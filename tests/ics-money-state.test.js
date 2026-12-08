@@ -4,7 +4,7 @@ import { buildIcs, foldLine, alarmTrigger, icsEscape, icsEvents } from '../app/j
 import { occurrencesForYear, startIso } from '../app/js/schedule.js';
 import { parseYen, formatYen, furusatoSummary, normalizeCity } from '../app/js/money.js';
 import { canAddCustom, customLimit } from '../app/js/plan.js';
-import { defaultProfile, defaultState, fromBackup, toBackup, normalize } from '../app/js/state.js';
+import { defaultProfile, defaultState, fromBackup, toBackup, normalize, wipe, save, load, STORAGE_KEY } from '../app/js/state.js';
 
 const ctx = (p, extra = {}) => ({ profile: { ...defaultProfile(), done: true, ...p }, settings: {}, customs: [], thisYear: 2026, ...extra });
 const NOW = new Date('2026-12-05T00:00:00Z');
@@ -129,4 +129,36 @@ test('保存データの正規化：壊れた値でも既定の形に戻す', ()
   assert.equal(n.profile.car, true);
   assert.equal(n.profile.license, null); // まだ答えていない（定期払いの確認で聞く）
   assert.deepEqual(n.profile.eventDates, { jobchange: null, move: null });
+});
+
+// localStorage と同じ形の入れ物（key/length/getItem/setItem/removeItem）
+function fakeStorage(init = {}) {
+  const d = new Map(Object.entries(init));
+  return {
+    get length() { return d.size; },
+    key: i => [...d.keys()][i] ?? null,
+    getItem: k => (d.has(k) ? d.get(k) : null),
+    setItem: (k, v) => { d.set(k, String(v)); },
+    removeItem: k => { d.delete(k); },
+    keys: () => [...d.keys()],
+  };
+}
+
+test('全削除：このアプリのデータだけを全部消し、読み直すと最初の状態（診断前）になる', () => {
+  const s = fakeStorage({ 'okane-no-shitsuji:future-key': 'x', 'other-site:data': 'keep' });
+  const st = defaultState();
+  st.profile.done = true;
+  st.payments.push({ id: 'p1', date: '2026-12-01', amount: 1000, note: 'メモ' });
+  assert.equal(save(s, st), true);
+  assert.equal(load(s).profile.done, true);
+
+  assert.equal(wipe(s), true);
+  assert.equal(s.getItem(STORAGE_KEY), null);
+  assert.deepEqual(s.keys(), ['other-site:data']);
+  assert.deepEqual(load(s), defaultState());
+});
+
+test('全削除：消せない保存先なら false（画面側で失敗を知らせる）', () => {
+  const broken = { getItem: () => '{}', removeItem: () => { throw new Error('denied'); } };
+  assert.equal(wipe(broken), false);
 });

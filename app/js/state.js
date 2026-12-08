@@ -87,6 +87,22 @@ export function save(storage, state) {
   try { storage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; } catch { return false; }
 }
 
+// 「データを全て削除」：この端末に保存したこのアプリのデータを全部消す（同じ保存先にある他サイト・他アプリのデータには触らない）。
+// 今は STORAGE_KEY の1件だけだが、将来キーが増えても消し漏れないよう、アプリ名で始まるキーをまとめて消す。消せなかったら false
+export function wipe(storage) {
+  try {
+    const keys = [STORAGE_KEY];
+    for (let i = 0; i < (storage.length ?? 0); i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(`${BACKUP_APP}:`)) keys.push(k);
+    }
+    for (const k of new Set(keys)) storage.removeItem(k);
+    return storage.getItem(STORAGE_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
 export function toBackup(state, now = new Date()) {
   return { app: BACKUP_APP, v: SCHEMA_VERSION, exportedAt: now.toISOString(), state };
 }
