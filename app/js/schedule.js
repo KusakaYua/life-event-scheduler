@@ -60,12 +60,20 @@ function placeDate(y, m, d, roll, holidays) {
   return { ...p, rolled, nominal: rolled ? { y, m, d: day } : null };
 }
 
+// 車の項目は、2台以上なら項目名に台数を付ける（「定期払いの確認」で答えた台数。3は「3台以上」）
+function titleOf(t, profile) {
+  const n = profile?.carCount;
+  if (t.when?.car !== true || !(n > 1)) return t.title;
+  return `${t.title}（${n >= 3 ? '3台以上' : `${n}台`}分）`;
+}
+
 function expandTemplate(t, s, year, ctx) {
   const sch = t.schedule;
   const holidays = ctx.holidays || HOLIDAYS;
+  const tTitle = titleOf(t, ctx.profile);
   const base = {
     itemId: t.id, origin: 'template',
-    title: t.title, todo: s.todo ?? t.todo, tip: t.tip, kind: t.kind,
+    title: tTitle, todo: s.todo ?? t.todo, tip: t.tip, kind: t.kind,
     tag: t.tag || NOTIFY_PRESETS[t.kind].label,
     notifyDaysBefore: t.notifyDaysBefore || NOTIFY_PRESETS[t.kind].daysBefore,
     amount: s.amount ?? null, sources: t.sources || [], applicableOnly: !!t.applicableOnly,
@@ -75,7 +83,7 @@ function expandTemplate(t, s, year, ctx) {
   if (sch.type === 'fixed') {
     return sch.dates.map((dt0, idx) => {
       const dt = { ...dt0, ...(t.editable ? s.dates?.[idx] : null) }; // 自治体・勤務先で違う日付は利用者の値を優先
-      const title = dt0.label ? `${t.title}（${dt0.label}）` : t.title;
+      const title = dt0.label ? `${tTitle}（${dt0.label}）` : tTitle;
       const seriesId = `${t.id}#${idx}`;
       const placed = dt.d == null ? { y: year, m: dt.m, d: null } : placeDate(year, dt.m, dt.d, t.roll, holidays);
       return occurrence({

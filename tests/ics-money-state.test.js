@@ -127,6 +127,6 @@ test('保存データの正規化：壊れた値でも既定の形に戻す', ()
   const n = normalize({ customs: 'x', profile: { car: true, eventDates: null } });
   assert.deepEqual(n.customs, []);
   assert.equal(n.profile.car, true);
-  assert.equal(n.profile.license, false);
+  assert.equal(n.profile.license, null); // まだ答えていない（定期払いの確認で聞く）
   assert.deepEqual(n.profile.eventDates, { jobchange: null, move: null });
 });
