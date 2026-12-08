@@ -6,7 +6,8 @@
 //   年齢       ：その年の12月31日時点の満年齢（＝年 − 生まれ年）
 //   経過年数 t ：今年を0とした年数。今の値段・今の額で入れた額は ×(1+率)^t で増やす
 //   働く収入   ：給与の額面・個人事業と副業の利益 × (1+賃金上昇率)^t。退職年齢になる年からは0
-//   年金       ：受給開始年齢になる年から、入力した年額（額面）× (1+年金額の伸び)^t。今受け取っているなら開始年齢を今の年齢以下に
+//   年金       ：受給開始年齢になる年から、65歳時点の見込額（額面）×(1+繰上げ・繰下げの増減率)×(1+年金額の伸び)^t
+//               増減率は js/pension.js（受給開始年齢から自動計算。範囲の外の年齢は端の年齢にそろえる）
 //   天引き     ：人・年ごとに js/deduction.js で計算（税・社会保険料の制度は今のまま。物価で控除額は増やさない）
 //   手取り     ：額面 − 天引き
 //   支出       ：生活費（月額の代表値×12）×(1+物価上昇率)^t ＋ 国保・国民年金（概算）＋ 年1回の支払い・イベント費用 ×(1+物価上昇率)^t
@@ -23,6 +24,7 @@ import {
   REPLACED_BY_ESTIMATE,
 } from '../data/lifeplan.js';
 import { estimateDeductions, WORK_KINDS } from './deduction.js';
+import { pensionAdjustRate } from './pension.js';
 import { occurrencesForYear, dueIso } from './schedule.js';
 import { parseIso } from './dates.js';
 
@@ -138,11 +140,17 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
     // 収入のない大人も入れる（国保・国民年金を払うかどうかを年ごとに判定するため）
     const retire = p.retireAge ?? DEFAULTS.retireAge;
     const pStart = p.pension?.startAge ?? DEFAULTS.pensionStartAge;
+    // 65歳時点の見込額に、受給開始年齢の増減率をかける（受け取り始める年の版の率）
+    const adj = pensionAdjustRate({ startAge: pStart, birth: p.birth, year: by + pStart });
+    const pensionAmount = pension == null ? null : Math.round(pension * (1 + adj.rate));
+    if (pension != null && adj.startAge !== pStart) {
+      warnings.push(`${nameOf(p)}の年金を受け取り始める年齢（${pStart}歳）は選べる範囲の外なので、増減率は${adj.startAge}歳として計算しています`);
+    }
     const perYear = {};
     for (const y of future) {
       const t = y - thisYear, age = y - by, g = {};
       if (age < retire) for (const [k, v] of Object.entries(work)) g[k] = grow(v, rates.wageGrowth, t);
-      if (pension != null && age >= pStart) g.pension = grow(pension, rates.pensionGrowth, t);
+      if (pension != null && age >= pStart) g.pension = grow(pensionAmount, rates.pensionGrowth, t);
       perYear[y] = g;
     }
     grossOf.set(p.id, perYear);

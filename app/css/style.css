@@ -255,6 +255,10 @@ textarea { resize: vertical; }
 .plan-rules { margin: 0; padding-left: 1.2em; display: grid; gap: var(--sp-1); font-size: var(--fs-sub); }
 .plan-bands { font-size: var(--fs-sub); }
 .plan-bands summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--c-green); font-weight: 700; }
+.plan-timing { border-collapse: collapse; font-size: var(--fs-sub); white-space: nowrap; }
+.plan-timing th, .plan-timing td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--c-line); }
+.plan-timing th:first-child, .plan-timing td:first-child { text-align: left; }
+.plan-timing tr.is-now td { background: var(--c-gold-weak); font-weight: 700; }
 .plan-band-h { margin: var(--sp-2) 0 0; font-weight: 700; }
 .plan-band-list { margin: 0; padding-left: 1.2em; color: var(--c-muted); }
 /* 内訳の行見出しは長い（「名前・収入源：社会保険料」）ので、省略せず折り返して全部見せる */
