@@ -64,6 +64,8 @@ await ev(`localStorage.setItem('okane-no-shitsuji:v1', ${JSON.stringify(JSON.str
 await go();
 // 定期払いの確認を出すため、年収帯だけ未回答にしてある
 try { await shot('02-home', 'ホーム', '〇月の支払い・手続き → 年間の棒グラフ → タイムライン。上に「定期払いの確認」（未回答の質問があるとき）'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
+try { await click('.notice-link'); await shot('02b-check', '定期払いの確認（シート）', 'ホームの案内を押すと開く。答えると次の質問へ'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); }
+await closeSheet();
 try { await click('.chart-col:nth-child(5)'); await shot('03-home-month', 'ホーム（5月を選んだとき）', '棒を押すと上の大きな枠が切り替わる', { full: false }); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 try { await click('.hero'); await shot('04-month', '〇月の内訳', '大きな枠を押した先。チェック・合計・前後の月'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 try { await click('‹ ホームに戻る'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }

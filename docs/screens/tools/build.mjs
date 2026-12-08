@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 const G = process.argv[2];
 const VERSIONS = [
-  ['current', '今（PR #19）ホームを試作の形に・前提を設定の先へ', true],
+  ['current', '今（#19 マージ後）ホームを試作の形に・前提を設定の先へ', true],
   ['0dca349', '#16 色・文字・線を DADS と試作に寄せる'],
   ['8b6978b', '#13 データ全削除・ファビコン・篩のアニメーション'],
   ['73c2682', '#12 診断を最小化・定期払いの確認'],
