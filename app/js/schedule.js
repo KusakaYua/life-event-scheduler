@@ -192,11 +192,17 @@ export function activeTemplates(profile, templates = TEMPLATES) {
 
 // 次に払う（やる）もの：未チェックで期限が今日以降のうち、期限が最も早いもの。
 // 開始日（月初）順ではなく期限順にするのは、「12月中」の項目が12/14期限の項目より先に出ないようにするため
-export function nextUp(ctx, checks, today) {
+// 今日以降に期限が来る未チェックの項目を、期限の早い順に limit 件（ホームのタイムライン）
+export function upcoming(ctx, checks, today, limit = 5) {
   const y = Number(today.slice(0, 4));
   return occurrencesForYears(y, NEXT_UP_YEARS, ctx)
     .filter(o => o.m && !checks[o.key] && dueIso(o) >= today)
-    .sort((a, b) => cmp(dueIso(a), dueIso(b)) || cmp(startIso(a), startIso(b)))[0] || null;
+    .sort((a, b) => cmp(dueIso(a), dueIso(b)) || cmp(startIso(a), startIso(b)))
+    .slice(0, limit);
+}
+
+export function nextUp(ctx, checks, today) {
+  return upcoming(ctx, checks, today, 1)[0] || null;
 }
 
 // 期限を過ぎてもチェックされていないもの。

@@ -4,7 +4,7 @@
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, TEMPLATE_META } from '../data/templates.js';
 import { QUESTIONS, PAYMENT_CHECKS, ALL_QUESTIONS } from '../data/diagnosis.js';
 import {
-  occurrencesForYear, activeTemplates, needsHolidayWarning, holidayDataCovers, nextUp, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
+  occurrencesForYear, activeTemplates, needsHolidayWarning, holidayDataCovers, upcoming, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
 } from './schedule.js';
 import { buildIcs } from './ics.js';
 import { parseYen, formatYen, furusatoSummary, furusatoForYear, ONESTOP_MAX_CITIES } from './money.js';
@@ -12,8 +12,8 @@ import { canAddCustom, customLimit } from './plan.js';
 import { load, save, wipe, defaultState, defaultProfile, toBackup, fromBackup, newId } from './state.js';
 import { daysBetween, todayIso } from './dates.js';
 import { h, toast, armedButton, openSheet, download, vest, bubble, tabIcon } from './dom.js';
-import { viewPlanSummary } from './plan-summary.js';
-import { sieveCard } from './sieve.js';
+import { viewPlanSummary, assumptionsCard } from './plan-summary.js';
+import { sieveCard, sieveBasis } from './sieve.js';
 import { ageAt } from './lifeplan.js';
 import { SALARY_BANDS, DIAGNOSIS_INCOME_TO_BAND } from '../data/lifeplan.js';
 
@@ -33,6 +33,7 @@ const ui = {
   listTab: 'year', furuYear: THIS_YEAR,
   justGenerated: null,
   skippedChecks: new Set(), // 定期払いの確認で「あとで」にした質問（この画面を開いている間だけ）
+  aboutFrom: 'settings',     // 前提と出典のページから戻る先
 };
 
 const ctx = () => ({ profile: state.profile, settings: state.settings, customs: state.customs, thisYear: THIS_YEAR });
@@ -103,39 +104,63 @@ function holidayWarning(occs, year) {
 }
 
 // ───────────────── ホーム ─────────────────
+// 試作（docs/ui-prototype.html）の形：〇月の支払い・手続き（大）→ 年間の棒グラフ（月を押すと上が連動）→ タイムライン。
+// 月の項目一覧（チェック）は、上の大きな枠を押した先の「内訳」に置く。
+
+const monthOf = (occs, m) => occs.filter(o => o.m === m);
+function monthTotals(items) {
+  const priced = items.filter(o => Number.isInteger(o.amount));
+  return { total: priced.reduce((a, o) => a + o.amount, 0), unpriced: items.length - priced.length };
+}
+const ymLabel = (y, m) => `${y !== THIS_YEAR ? `${y}年` : ''}${m}月`;
+// タイムラインの日付（今年以外は年も出す。日が未定なら「〇月中」）
+const tlDate = o => `${o.y !== THIS_YEAR ? `${o.y}/` : ''}${o.d ? `${o.m}/${o.d}` : `${o.m}月中`}`;
 
 function viewHome() {
   const occs = occurrencesForYear(ui.year, ctx());
   const out = [];
 
   if (ui.justGenerated != null) {
-    out.push(bubble(`診断から${ui.justGenerated}件の項目を用意しました。月や金額は、項目を押すと直せます。車や保険などの支払いは、下の「定期払いの確認」で足せます。`));
+    out.push(bubble(`診断から${ui.justGenerated}件の項目を用意しました。月や金額は、項目を押すと直せます。`));
     ui.justGenerated = null;
   }
-  const check = paymentCheckCard();
-  if (check) out.push(check);
-
-  const next = nextUp(ctx(), state.checks, TODAY);
-  if (next) {
-    const left = daysBetween(TODAY, dueIso(next));
-    out.push(h('section', { class: 'card card-next', 'aria-label': 'つぎの支払い' },
-      h('div', { class: 'card-next-head' }, h('span', { class: 'eyebrow' }, 'つぎの支払い'),
-        h('span', { class: 'days-left' }, left === 0 ? '今日まで' : `あと${left}日`)),
-      row(next, { showYear: next.y !== THIS_YEAR })));
-  }
+  // ホームでは登録しない：定期払いの確認は案内だけ出し、押すとシートで1問ずつ答える
+  const restChecks = unansweredChecks().filter(q => !ui.skippedChecks.has(q.key)).length;
+  if (restChecks) out.push(noticeLink('定期払いの確認', `あと${restChecks}問`, openCheckSheet));
 
   if (ui.year === THIS_YEAR) {
     const late = overdue(occs, state.checks, TODAY, state.profile.startedAt);
-    if (late.length) out.push(h('p', { class: 'notice-late' }, `期限を過ぎて未チェックの項目が${late.length}件あります`));
+    if (late.length) out.push(h('p', { class: 'notice-warn' }, h('b', null, '未チェック'), `：期限を過ぎた項目が${late.length}件あります`));
   }
   const hw = holidayWarning(occs, ui.year);
   if (hw) out.push(hw);
 
-  // 月別支払いの棒グラフ＋月選択（棒そのものが月の選択を兼ねる）
+  // 〇月の支払い・手続き（押すと内訳へ）。金額は入力した項目だけの合計（未入力を0円と推測しない）。
+  // その月の「次の支払い」を1段小さく添える（#16 の「つぎの支払い」の枠をここにまとめた）
+  const inMonth = monthOf(occs, ui.month);
+  const { total, unpriced } = monthTotals(inMonth);
+  const open = inMonth.filter(o => !state.checks[o.key]);
+  const mNext = open.find(o => dueIso(o) >= TODAY) || open[0] || null;
+  const left = mNext && dueIso(mNext) >= TODAY ? daysBetween(TODAY, dueIso(mNext)) : null;
+  out.push(h('button', { type: 'button', class: 'hero', onclick: () => { ui.tab = 'month'; render(); } },
+    h('span', { class: 'hero-lbl' }, `${ymLabel(ui.year, ui.month)}の支払い・手続き`),
+    // 項目はあるのに金額が1つも入っていない月は ¥0 と出さない（払うものが無いと読めてしまうため）
+    h('span', { class: 'hero-num' }, inMonth.length && !(inMonth.length - unpriced) ? '—' : formatYen(total)),
+    mNext ? h('span', { class: 'hero-next' },
+      h('span', { class: 'hero-next-lbl' }, '次の支払い'),
+      h('span', { class: 'hero-next-title' }, mNext.title),
+      h('span', { class: 'hero-next-sub' }, [dateText(mNext, true).replace(`${THIS_YEAR}/`, ''),
+        left == null ? null : left === 0 ? '今日まで' : `あと${left}日`, formatYen(mNext.amount) || null].filter(Boolean).join(' ・ '))) : null,
+    h('span', { class: 'hero-sub' }, !inMonth.length ? 'この月はありません'
+      : [inMonth.length > 1 ? `他${inMonth.length - 1}件` : null, !open.length ? 'すべて済み' : null,
+        unpriced ? `金額未入力${unpriced}件` : null, 'タップで内訳 ›'].filter(Boolean).join(' ・ '))));
+
+  // 年間の棒グラフ＋月選択（棒そのものが月の選択を兼ねる）
   const sum = monthSummary(occs, state.checks);
   const max = Math.max(...sum.map(s => s.amount), 1);
   const yearTotal = sum.reduce((a, s) => a + s.amount, 0);
-  out.push(h('section', { class: 'chart-card', 'aria-label': '月別の支払い' },
+  out.push(h('section', { class: 'chart-card', 'aria-label': '年間の支払い' },
+    h('h2', { class: 'sec-h' }, '年間の支払い（月を選ぶ）'),
     h('div', { class: 'chart-head' },
       yearNav(ui.year, y => { ui.year = y; render(); }),
       h('span', { class: 'chart-total' }, `年間 ${formatYen(yearTotal)}`)),
@@ -147,33 +172,59 @@ function viewHome() {
         h('span', { class: 'bar-area' },
           h('span', { class: `bar${s.amount ? '' : ' is-empty'}`, style: `height:${s.amount ? pct : (s.count ? 3 : 0)}%` })),
         h('span', { class: 'chart-label' }, String(s.month)));
-    })),
-    h('p', { class: 'chart-note' }, '金額は入力した項目だけの合計です')));
+    }))));
 
-  const inMonth = occs.filter(o => o.m === ui.month);
-  const monthTotal = inMonth.reduce((a, o) => a + (Number.isInteger(o.amount) ? o.amount : 0), 0);
-  out.push(h('section', { class: 'list-card', 'aria-label': `${ui.month}月の項目` },
-    h('div', { class: 'list-head' }, h('h2', null, `${ui.month}月`),
-      h('span', { class: 'list-head-sub' }, `${inMonth.length}件${monthTotal ? ` ・ ${formatYen(monthTotal)}` : ''}`)),
-    inMonth.length ? inMonth.map(o => row(o)) : h('div', { class: 'empty' }, vest('vest vest-lg'), h('p', null, 'この月の支払いはありません'))));
+  // タイムライン：今日から先の未チェックの項目（期限の早い順）。先頭には残り日数
+  const next = upcoming(ctx(), state.checks, TODAY, 5);
+  out.push(h('section', { class: 'tl-card', 'aria-label': 'これからの支払い・手続き' },
+    h('h2', { class: 'sec-h' }, 'タイムライン'),
+    next.length
+      ? h('ol', { class: 'tl' }, next.map((o, i) => {
+        const left = i === 0 ? daysBetween(TODAY, dueIso(o)) : null;
+        const sub = [left == null ? null : left === 0 ? '今日まで' : `あと${left}日`, formatYen(o.amount) || null].filter(Boolean).join(' ・ ');
+        return h('li', null, h('button', { type: 'button', class: 'tl-item', onclick: () => openDetail(o) },
+          h('span', { class: 'tl-date' }, tlDate(o)),
+          h('span', { class: 'tl-title' }, o.title),
+          sub ? h('span', { class: 'tl-sub' }, sub) : null));
+      }))
+      : h('div', { class: 'empty' }, vest('vest vest-lg'), h('p', null, 'これからの支払いはありません')),
+    h('button', { type: 'button', class: 'more', onclick: () => { ui.tab = 'list'; ui.listTab = 'year'; render(); } }, 'すべて見る（年間リストへ）›')));
 
-  const undated = occs.filter(o => !o.m);
-  if (undated.length) {
-    out.push(h('section', { class: 'list-card', 'aria-label': '日付が未設定の項目' },
-      h('div', { class: 'list-head' }, h('h2', null, '日付を決めてください'), h('span', { class: 'list-head-sub' }, `${undated.length}件`)),
-      h('p', { class: 'list-note' }, '月を決めると、一覧と通知に入ります'),
-      undated.map(o => row(o))));
-  }
+  // 日付が未設定の項目は、年間リスト（末尾の「日付未設定」）で決める
+  const undated = occs.filter(o => !o.m).length;
+  if (undated) out.push(noticeLink('日付が未設定の項目', `${undated}件`, () => { ui.tab = 'list'; ui.listTab = 'year'; render(); }));
 
   out.push(h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => openCustomForm(null) }, '＋ 自分の項目を追加'));
   return out;
+}
+
+// 〇月の内訳（ホームの大きな枠の先）。チェック・詳細はここから
+function viewMonth() {
+  const items = monthOf(occurrencesForYear(ui.year, ctx()), ui.month);
+  const { total, unpriced } = monthTotals(items);
+  const step = d => {
+    const i = ui.year * 12 + (ui.month - 1) + d;
+    ui.year = Math.floor(i / 12); ui.month = (i % 12) + 1;
+    render();
+  };
+  return [
+    h('div', { class: 'list-toolbar' }, h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = 'home'; render(); } }, '‹ ホームに戻る')),
+    h('section', { class: 'list-card', 'aria-label': `${ui.month}月の内訳` },
+      h('div', { class: 'list-head' }, h('h2', null, `${ymLabel(ui.year, ui.month)}の内訳`), h('span', { class: 'list-head-sub' }, `${items.length}件`)),
+      items.length ? items.map(o => row(o)) : h('div', { class: 'empty' }, vest('vest vest-lg'), h('p', null, 'この月の支払いはありません')),
+      items.length ? h('div', { class: 'total-row' }, h('span', null, '支払い合計'), h('b', null, formatYen(total))) : null,
+      unpriced ? h('p', { class: 'list-note' }, `金額未入力の${unpriced}件は合計に入っていません。項目を押すと入れられます`) : null),
+    h('div', { class: 'btn-pair' },
+      h('button', { type: 'button', class: 'btn-ghost', onclick: () => step(-1) }, '‹ 前の月'),
+      h('button', { type: 'button', class: 'btn-ghost', onclick: () => step(1) }, '次の月 ›')),
+  ];
 }
 
 // ───────────────── 定期払いの確認（診断で聞かなかったことを、1問ずつ「支払いの確認」として聞く） ─────────────────
 
 const unansweredChecks = () => PAYMENT_CHECKS.filter(q => !state.profile.paymentChecks?.[q.key]);
 
-function paymentCheckCard() {
+function paymentCheckCard(after = render) {
   const rest = unansweredChecks();
   const q = rest.find(x => !ui.skippedChecks.has(x.key));
   if (!q) return null;
@@ -202,7 +253,7 @@ function paymentCheckCard() {
         const b = q.amount.bands.find(x => x.value === band.value);
         amount = b.rep * (q.amount.perUnit ? (count || 1) : 1);
       }
-      answerCheck(q, true, { count, amount, date: date?.value || null });
+      answerCheck(q, true, { count, amount, date: date?.value || null }); after();
     } }, 'これで決定')) : null;
 
   const options = q.optional ? [...q.options, { value: null, label: '答えない' }] : q.options;
@@ -213,7 +264,7 @@ function paymentCheckCard() {
         follow.hidden = false;
         return;
       }
-      answerCheck(q, opt.value, {});
+      answerCheck(q, opt.value, {}); after();
     } }, opt.label));
 
   return h('section', { class: 'card card-check', 'aria-label': '定期払いの確認' },
@@ -222,7 +273,24 @@ function paymentCheckCard() {
     h('fieldset', { class: 'q' }, h('legend', null, q.label),
       q.note ? h('p', { class: 'muted' }, q.note) : null,
       h('div', { class: 'choices' }, buttons), follow),
-    h('button', { type: 'button', class: 'btn-text', onclick: () => { ui.skippedChecks.add(q.key); render(); } }, 'あとで答える'));
+    h('button', { type: 'button', class: 'btn-text', onclick: () => { ui.skippedChecks.add(q.key); after(); } }, 'あとで答える'));
+}
+
+// 定期払いの確認のシート。答える・あとでにするたびに次の質問へ。残りがなければ閉じる
+function openCheckSheet() {
+  let dlg;
+  const show = () => {
+    dlg?.close();
+    const card = paymentCheckCard(() => { render(); show(); });
+    if (card) dlg = openSheet('定期払いの確認', [card]);
+  };
+  show();
+}
+
+// ホームの案内（押すと別の画面・シートへ）
+function noticeLink(label, value, onclick) {
+  return h('button', { type: 'button', class: 'notice-link', onclick },
+    h('span', null, label), h('span', { class: 'notice-link-val' }, `${value} ›`));
 }
 
 function answerCheck(q, value, { count = null, amount = null, date = null }) {
@@ -511,19 +579,20 @@ function viewPayments() {
 // ───────────────── ライフプラン（概算ページは plan-summary.js）・読み物（入口だけ）─────────────────
 
 // 手残りの試算（篩）。年収の初期値は、ライフプランの主業給与 → 診断の年収帯 → 450万円 の順に使う
-function takeHomeCard() {
+function takeHomeArgs() {
   const self = state.lifeplan.people.find(p => p.relation === 'self');
   const repOf = v => SALARY_BANDS.find(b => b.value === v)?.rep ?? null;
   const defaultGross = repOf(self?.incomes?.salaryMain) ?? repOf(DIAGNOSIS_INCOME_TO_BAND[state.profile.income]) ?? 4_500_000;
-  return sieveCard({
+  return {
     defaultGross, year: THIS_YEAR, age: self?.birth ? ageAt(self.birth, THIS_YEAR) : null,
     prefecture: self?.prefecture || null, prefectureLabel: self?.prefecture ? `${self.prefecture}の料率` : null,
-  });
+  };
 }
+const takeHomeCard = () => sieveCard({ ...takeHomeArgs(), onAbout: () => openAbout('sieve') });
 
 function viewPlan() {
   return [
-    ...viewPlanSummary({ state, commit, ctx, today: TODAY, render }),
+    ...viewPlanSummary({ state, commit, ctx, today: TODAY, render, openAbout }),
     takeHomeCard(),
     h('section', { class: 'list-card soon-list' },
       h('div', { class: 'list-head' }, h('h2', null, 'これから')),
@@ -547,7 +616,6 @@ function viewRead() {
       h('div', { class: 'list-head' }, h('h2', null, 'ニュース・話題')),
       h('p', { class: 'list-note' }, '季節の話題やお得情報を流す場所です。'),
       comingSoon('ニュース・話題を読む')),
-    h('p', { class: 'muted' }, '掲載する内容は一般的な情報提供です。投資助言・保険の募集は行いません。'),
   ];
 }
 
@@ -601,6 +669,11 @@ function viewSettings() {
         h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, t.title)),
         h('button', { type: 'button', class: 'btn-mini', onclick: () => { delete state.settings[t.id].hidden; commit(); } }, '戻す')))) : null,
     h('section', { class: 'list-card' },
+      h('div', { class: 'list-head' }, h('h2', null, '前提と出典')),
+      Object.entries(ABOUT).map(([k, a]) => h('button', { type: 'button', class: 'row row-btn', onclick: () => openAbout(k) },
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, a.title)),
+        h('span', { class: 'row-chev', 'aria-hidden': 'true' }, '›')))),
+    h('section', { class: 'list-card' },
       h('div', { class: 'list-head' }, h('h2', null, 'プラン')),
       h('p', { class: 'list-note' }, `無料版 ・ 自分の項目 ${state.customs.length}／${customLimit(state.plan)}件`),
       comingSoon('有料版（ライト・月100円）')),
@@ -608,7 +681,33 @@ function viewSettings() {
       h('div', { class: 'list-head' }, h('h2', null, 'データを全て削除')),
       h('p', { class: 'list-note' }, 'この端末に保存した、このアプリのデータを全部消して、最初の診断に戻ります。'),
       h('button', { type: 'button', class: 'btn-danger btn-block', onclick: openWipeSheet }, 'データを全て削除')),
-    h('p', { class: 'muted' }, `掲載内容は一般的な情報提供です。投資助言・保険の募集は行いません。項目の内容は${TEMPLATE_META.asOf}時点のもので、実際の期限は通知書・勤務先・自治体で確認してください。`),
+  ];
+}
+
+// ───────────────── 前提と出典（設定の先。メイン画面には出さない：Issue #15） ─────────────────
+
+const ABOUT = {
+  items: { title: '支払い・手続きの項目について', view: () => [h('section', { class: 'list-card about-card' },
+    h('p', null, `項目の内容は${TEMPLATE_META.asOf}時点で、政府・自治体の一次情報と照合したものです。制度は変わることがあります。実際の期限は、通知書・勤務先・自治体の案内で確認してください。`),
+    h('p', null, '項目ごとの出典は、各項目を押した先の詳細にあります。'),
+    h('p', null, '掲載内容は一般的な情報提供です。投資助言・保険の募集は行いません。'))] },
+  plan: { title: 'ライフプラン表の前提と根拠', view: () => [assumptionsCard({ today: TODAY })] },
+  sieve: { title: '手残りの試算の前提と計算のしかた', view: () => [h('section', { class: 'list-card about-card' }, sieveBasis(takeHomeArgs()))] },
+};
+
+function openAbout(key) {
+  ui.aboutFrom = ui.tab.startsWith('about-') ? ui.aboutFrom : ui.tab;
+  ui.tab = `about-${key}`;
+  render();
+}
+
+function viewAbout() {
+  const a = ABOUT[ui.tab.slice('about-'.length)];
+  const back = ui.aboutFrom === 'plan' ? ['plan', '‹ ライフプランに戻る'] : ['settings', '‹ 設定に戻る'];
+  return [
+    h('div', { class: 'list-toolbar' }, h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = back[0]; render(); } }, back[1])),
+    h('h1', { class: 'page-h' }, a.title),
+    ...a.view(),
   ];
 }
 
@@ -718,14 +817,16 @@ function render() {
     window.scrollTo(0, 0);
     return;
   }
-  const views = { home: viewHome, list: viewList, plan: viewPlan, read: viewRead, settings: viewSettings };
+  const views = { home: viewHome, month: viewMonth, list: viewList, plan: viewPlan, read: viewRead, settings: viewSettings };
+  const view = ui.tab.startsWith('about-') ? viewAbout : views[ui.tab];
+  const tabOn = ui.tab === 'month' ? 'home' : ui.tab; // 内訳はホームの続き
   app.replaceChildren(
     h('header', { class: 'app-head' },
       h('div', { class: 'brand' }, vest(), h('span', null, 'お金の執事')),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': '設定', onclick: () => { ui.tab = 'settings'; render(); } }, '⚙')),
-    h('main', { class: 'main' }, views[ui.tab]()),
+    h('main', { class: 'main' }, view()),
     h('nav', { class: 'tabbar', 'aria-label': 'メイン' }, TABS.map(([k, l]) =>
-      h('button', { type: 'button', class: ui.tab === k ? 'is-on' : '', 'aria-current': ui.tab === k ? 'page' : null,
+      h('button', { type: 'button', class: tabOn === k ? 'is-on' : '', 'aria-current': tabOn === k ? 'page' : null,
         onclick: () => { ui.tab = k; render(); } }, tabIcon(k), h('span', { class: 'tab-label' }, l)))));
   window.scrollTo(0, scrollKeep);
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  matches, occursInYear, firstYearOnOrAfter, occurrencesForYear, nextUp, overdue,
+  matches, occursInYear, firstYearOnOrAfter, occurrencesForYear, nextUp, upcoming, overdue,
   monthSummary, noticeDates, noticeRule, pendingNotices, dueIso, startIso,
   holidayDataCovers, needsHolidayWarning,
 } from '../app/js/schedule.js';
@@ -192,6 +192,17 @@ test('次の支払い：5年ごとの項目だけでも見つかる', () => {
   const n = nextUp(c, {}, '2026-12-05');
   assert.equal(n.itemId, 'license-renewal');
   assert.equal(n.y, 2031);
+});
+
+test('タイムライン：期限の早い順に件数ぶん。チェック済みは飛ばし、年をまたぐ。先頭は nextUp と同じ', () => {
+  const c = ctx({ furusato: true, work: 'employee' });
+  const list = upcoming(c, {}, '2026-12-20', 3);
+  assert.equal(list.length, 3);
+  assert.deepEqual(list.map(o => o.itemId).slice(0, 2), ['furusato-deadline', 'furusato-onestop']);
+  assert.equal(list[0].key, nextUp(c, {}, '2026-12-20').key);
+  for (let i = 1; i < list.length; i++) assert.ok(dueIso(list[i - 1]) <= dueIso(list[i]));
+  const skipped = upcoming(c, { [list[0].key]: '2026-12-20' }, '2026-12-20', 3);
+  assert.equal(skipped[0].key, list[1].key);
 });
 
 test('期限切れ：未チェックで期限を過ぎたものだけ。使い始める前と該当者のみは数えない', () => {
