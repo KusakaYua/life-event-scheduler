@@ -1,9 +1,9 @@
-// 画面（ホーム／年間リスト／ライフプラン／読み物＋設定・項目を選ぶ）。
+// 画面（ホーム／登録／年間リスト／ライフプラン／読み物＋設定）。
 // 計算は schedule.js / money.js / ics.js に任せ、ここは「表示と入力の受け渡し」だけにする。
 
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, TEMPLATE_META, TEMPLATE_GROUPS } from '../data/templates.js';
 import {
-  occurrencesForYear, needsHolidayWarning, holidayDataCovers, upcoming, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
+  occurrencesForYear, occurrencesForYears, pendingNotices, NOTIFY_OPTIONS, validNotify, needsHolidayWarning, holidayDataCovers, upcoming, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
 } from './schedule.js';
 import { buildIcs } from './ics.js';
 import { parseYen, formatYen, furusatoSummary, furusatoForYear, ONESTOP_MAX_CITIES } from './money.js';
@@ -27,7 +27,7 @@ const THIS_YEAR = Number(TODAY.slice(0, 4));
 const THIS_MONTH = Number(TODAY.slice(5, 7));
 
 const ui = {
-  tab: state.profile.done ? 'home' : 'pick',
+  tab: state.profile.done ? 'home' : 'items',
   year: THIS_YEAR, month: THIS_MONTH,
   listTab: 'year', furuYear: THIS_YEAR,
   justGenerated: null,
@@ -38,6 +38,10 @@ const ctx = () => ({ profile: state.profile, items: state.items, thisYear: THIS_
 const TEMPLATE_BY_ID = new Map(TEMPLATES.map(t => [t.id, t]));
 const itemById = id => state.items.find(i => i.id === id);
 const customItems = () => state.items.filter(i => !i.templateId);
+const md = iso => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+// その項目の今年の回（Off の項目・まだ足していないテンプレートでも、詳細を開けるように On にして展開する）
+const occOf = it => occurrencesForYear(THIS_YEAR, { ...ctx(), items: [{ ...it, hidden: false }] })[0]
+  || occurrencesForYears(THIS_YEAR + 1, 10, { ...ctx(), items: [{ ...it, hidden: false }] })[0] || null;
 const EVENT_LABEL = { jobchange: '退職日', move: '引っ越し日' };
 
 function commit() {
@@ -104,6 +108,75 @@ function holidayWarning(occs, year) {
   return needsHolidayWarning(occs, year) ? h('p', { class: 'notice-late notice-holiday' }, HOLIDAY_WARNING) : null;
 }
 
+// お知らせのタイミング（期限の何日前。押して On／Off、何回でも）
+function notifyPicker(initial, previewFor) {
+  const sel = new Set(initial);
+  let touched = false;
+  const sorted = () => [...sel].sort((a, b) => b - a);
+  const preview = h('p', { class: 'field-hint' });
+  const sync = () => { preview.textContent = previewFor(sorted()); };
+  const opts = [...new Set([...NOTIFY_OPTIONS, ...initial])].sort((a, b) => b - a);
+  const chips = opts.map(n => {
+    const b = h('button', { type: 'button', class: 'chip', 'aria-pressed': String(sel.has(n)), onclick: () => {
+      touched = true;
+      if (sel.has(n)) sel.delete(n); else sel.add(n);
+      b.setAttribute('aria-pressed', String(sel.has(n)));
+      sync();
+    } }, n === 0 ? '当日' : `${n}日前`);
+    return b;
+  });
+  sync();
+  return {
+    el: h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'お知らせ（期限の何日前か。押して選ぶ・何回でも）'), h('div', { class: 'chips' }, chips), preview),
+    value: sorted, touched: () => touched,
+  };
+}
+
+// スイッチ（On／Off）
+function switchBtn(on, label, onchange) {
+  return h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(on), 'aria-label': label,
+    onclick: e => { e.stopPropagation(); onchange(!on); } }, h('span', { class: 'switch-knob', 'aria-hidden': 'true' }));
+}
+
+// カレンダーに入れた内容と今の登録が同じか（登録を変えたら入れ直してもらうため）
+const hashStr = str => { let x = 5381; for (let i = 0; i < str.length; i++) x = ((x << 5) + x + str.charCodeAt(i)) | 0; return (x >>> 0).toString(36); };
+const icsSig = () => hashStr(JSON.stringify([state.items.filter(i => !i.hidden), state.profile.eventDates]));
+
+// お知らせの案内（ホーム・登録・年間リストの上）。カレンダーに入れていなければ入れる案内、入れていれば次のお知らせ
+function notifyBanner() {
+  if (!state.items.some(i => !i.hidden)) return null;
+  if (state.profile.icsSig !== icsSig()) {
+    return h('button', { type: 'button', class: 'notice-link notice-cal', onclick: () => openCalendarSheet() },
+      h('span', null, state.profile.icsSig ? '登録が変わりました（入れ直しが必要）' : 'お知らせはまだ届きません'),
+      h('span', { class: 'notice-link-val' }, 'カレンダーに入れる ›'));
+  }
+  const n = pendingNotices(occurrencesForYears(THIS_YEAR, 2, ctx()), state.checks, TODAY)[0];
+  if (!n) return null;
+  const left = daysBetween(TODAY, n.date);
+  return h('button', { type: 'button', class: 'notice-link notice-next', onclick: () => openCalendarSheet() },
+    h('span', { class: 'notice-next-body' }, h('span', { class: 'notice-next-lbl' }, '次のお知らせ'), h('span', null, `${md(n.date)} ${n.title}`)),
+    h('span', { class: 'notice-link-val' }, left === 0 ? '今日' : `あと${left}日`));
+}
+
+function openCalendarSheet({ first = false } = {}) {
+  const dlg = openSheet('お知らせを受け取る', [
+    first ? bubble('最後に、お知らせを受け取る準備です。') : null,
+    h('p', null, 'いまは、スマホのカレンダーに入れて受け取ります。登録した項目が予定として入り、選んだタイミング（期限の〇日前）にお知らせが付きます。'),
+    h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => {
+      download(buildIcs(ctx(), THIS_YEAR), 'okane-no-shitsuji.ics', 'text/calendar');
+      state.profile.icsSig = icsSig();
+      commit();
+      toast('カレンダー用のファイルを保存しました');
+    } }, 'カレンダー用のファイルを保存'),
+    h('ul', { class: 'cal-steps' },
+      h('li', null, h('b', null, 'iPhone：'), '保存したファイルを開き、「すべてを追加」'),
+      h('li', null, h('b', null, 'Google カレンダー：'), 'パソコンで「設定 → インポート」からファイルを選ぶ（スマホのアプリからは取り込めません。取り込み時にお知らせが付かないことがあります）'),
+      h('li', null, h('b', null, 'TimeTree：'), 'Google か iPhone のカレンダーに入れてから連携する')),
+    h('p', { class: 'muted' }, '登録を変えたら、もう一度保存して入れ直してください。カレンダーによっては同じ予定が二つになることがあるので、そのときは古い方を消してください。アプリから直接のお知らせは準備中です。'),
+    first ? h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => dlg.close() }, 'あとで') : null,
+  ]);
+}
+
 // ───────────────── ホーム ─────────────────
 // 試作（docs/ui-prototype.html）の形：〇月の支払い・手続き（大）→ 年間の棒グラフ（月を押すと上が連動）→ タイムライン。
 // 月の項目一覧（チェック）は、上の大きな枠を押した先の「内訳」に置く。
@@ -124,9 +197,11 @@ function viewHome() {
   if (ui.justGenerated != null) {
     out.push(bubble(`${ui.justGenerated}件の項目を用意しました。月や金額は、項目を押すと直せます。`));
     ui.justGenerated = null;
-  } else if (!state.items.length) {
+  } else if (!state.items.some(i => !i.hidden)) {
     out.push(bubble('まだ項目がありません。下の「＋ 支払い・手続きを足す」から選んでください。'));
   }
+  const nb = notifyBanner();
+  if (nb) out.push(nb);
 
   if (ui.year === THIS_YEAR) {
     const late = overdue(occs, state.checks, TODAY, state.profile.startedAt);
@@ -202,7 +277,7 @@ function viewHome() {
 function openAddSheet() {
   const dlg = openSheet('支払い・手続きを足す', [
     h('div', { class: 'sheet-actions' },
-      h('button', { type: 'button', class: 'btn-ghost btn-opt', onclick: () => { dlg.close(); ui.tab = 'pick'; render(); } },
+      h('button', { type: 'button', class: 'btn-ghost btn-opt', onclick: () => { dlg.close(); ui.tab = 'items'; render(); } },
         'テンプレートから選ぶ（自動車税・車検・ふるさと納税など）'),
       h('button', { type: 'button', class: 'btn-ghost btn-opt', onclick: () => { dlg.close(); openCustomForm(null); } }, '自分で書く')),
   ]);
@@ -241,12 +316,17 @@ function noticeLink(label, value, onclick) {
 function openDetail(o) {
   if (o.origin === 'custom') { openCustomForm(itemById(o.itemId)); return; }
   const t = TEMPLATE_BY_ID.get(o.itemId);
-  const { id: _id, templateId: _tid, ...s } = itemById(o.itemId) || {};
+  const existing = itemById(o.itemId);
+  const { id: _id, templateId: _tid, hidden: _hid, ...s } = existing || {};
   const sch = t.schedule;
+  let on = !!existing && !existing.hidden;
+  const sw = h('div', { class: 'switch-row' }, h('span', null, 'この項目を使う（一覧とお知らせに入れる）'));
+  const drawSw = () => sw.replaceChildren(sw.firstChild, switchBtn(on, 'この項目を使う', v => { on = v; drawSw(); }));
+  drawSw();
 
   const todo = h('textarea', { rows: 3 }, s.todo ?? t.todo);
   const amount = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：34500', value: s.amount != null ? String(s.amount) : '' });
-  const parts = [h('p', { class: 'detail-meta' },
+  const parts = [sw, h('p', { class: 'detail-meta' },
     [o.tag, o.applicableOnly ? '該当者のみ' : null, o.contractBased ? '周期・時期は契約による' : null, dateText(o, true)].filter(Boolean).join(' ・ '))];
   if (o.rollable && !holidayDataCovers(o.y)) parts.push(h('p', { class: 'notice-late' }, HOLIDAY_WARNING));
   if (o.rolled) parts.push(h('p', { class: 'detail-meta' }, `本来の期限 ${o.nominal.m}/${o.nominal.d} が土日祝日・年末年始のため、翌開庁日に延びています`));
@@ -287,11 +367,13 @@ function openDetail(o) {
   parts.push(field(perInstallment ? '金額（1回分・円）' : '金額（円）', amount,
     perInstallment ? `年額ではなく、この回（${o.label}）の金額を入れてください。各期に同じ額が入ります` : '入れると月別のグラフに入ります'));
 
-  const notices = o.m ? noticeDates(o).map(n => n.date.replaceAll('-', '/')).join('、') : '日付が決まると計算します';
+  const notify = notifyPicker(o.notifyDaysBefore, sel => (!sel.length ? 'お知らせしません'
+    : !o.m ? `${sel.length}回お知らせ（日付が決まると、お知らせの日を計算します）`
+      : `この回は ${noticeDates({ ...o, notifyDaysBefore: sel }).map(n => md(n.date)).join('・')} にお知らせ（${sel.length}回）`));
+  parts.push(notify.el);
   parts.push(h('div', { class: 'detail-box' },
-    h('p', null, `通知：${noticeRule(o)}（${NOTIFY_PRESETS[t.kind].label}型）`),
-    h('p', { class: 'muted' }, `この回の通知日：${notices}`),
-    h('p', { class: 'muted' }, '済みにすると通知は止まります。アプリからのプッシュ通知は準備中のため、いまは「カレンダーに書き出す」で受け取れます。')));
+    h('p', { class: 'muted' }, '済みにすると、アプリの中のお知らせは止まります。いまはスマホのカレンダーに入れて受け取ります。'),
+    h('button', { type: 'button', class: 'btn-text', onclick: () => openCalendarSheet() }, 'カレンダーに入れる ›')));
 
   if (t.sources?.length) {
     parts.push(h('div', { class: 'source' },
@@ -326,17 +408,13 @@ function openDetail(o) {
           next.baseYear = Number(base.value);
         }
         if (sch.type === 'event') state.profile.eventDates[sch.event] = evDate.value || null;
+        if (notify.touched()) next.notify = notify.value();
+        next.hidden = on ? undefined : true;
         const it = { ...JSON.parse(JSON.stringify(next)), id: t.id, templateId: t.id }; // undefined のキーを落とす
-        state.items = state.items.map(x => (x.id === t.id ? it : x));
+        state.items = existing ? state.items.map(x => (x.id === t.id ? it : x)) : [...state.items, it];
         dlg.close();
         commit();
-      } }, '保存'),
-      armedButton('この項目を使わない', () => {
-        state.items = state.items.filter(x => x.id !== t.id);
-        dlg.close();
-        commit();
-        toast('一覧から外しました（「＋ 支払い・手続きを足す」から戻せます）');
-      }, 'btn-ghost')),
+      } }, '保存')),
   ]);
 }
 
@@ -358,8 +436,12 @@ function openCustomForm(existing) {
   const day = h('input', { type: 'number', min: 1, max: 31, inputmode: 'numeric', placeholder: '未定', value: c.day ?? '' });
   const year = h('select', null, Array.from({ length: 10 }, (_, i) => THIS_YEAR + i).map(y => h('option', { value: y, selected: c.year === y }, `${y}年`)));
   const yearField = field('年', year);
-  const preset = h('select', null, Object.entries(CUSTOM_PRESETS).map(([k, p]) =>
-    h('option', { value: k, selected: c.preset === k }, `${p.label}（${p.daysBefore.map(n => (n ? `${n}日前` : '当日')).join('＋')}）`)));
+  const notify = notifyPicker(validNotify(c.notify) ?? (CUSTOM_PRESETS[c.preset] || CUSTOM_PRESETS.standard).daysBefore,
+    sel => (sel.length ? `${sel.length}回お知らせ` : 'お知らせしません'));
+  let on = !c.hidden;
+  const sw = h('div', { class: 'switch-row' }, h('span', null, 'この項目を使う（一覧とお知らせに入れる）'));
+  const drawSw = () => sw.replaceChildren(sw.firstChild, switchBtn(on, 'この項目を使う', v => { on = v; drawSw(); }));
+  drawSw();
   const amount = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：11000', value: c.amount != null ? String(c.amount) : '' });
   const syncYear = () => {
     yearField.hidden = freq.value === 'yearly';
@@ -369,12 +451,13 @@ function openCustomForm(existing) {
   syncYear();
 
   const dlg = openSheet(existing ? '自分の項目を編集' : '自分の項目を追加', [
+    existing ? sw : null,
     field('タイトル', title),
     field('やること', todo),
     field('頻度', freq),
     h('div', { class: 'field-row' }, field('月', month), field('日', day)),
     yearField,
-    field('通知タイプ', preset),
+    notify.el,
     field('金額（円・任意）', amount),
     existing ? null : h('p', { class: 'muted' }, `無料版では${customLimit(state.plan)}件まで（いま${customItems().length}件）`),
     h('div', { class: 'sheet-actions' },
@@ -387,8 +470,9 @@ function openCustomForm(existing) {
           id: c.id || newId('cu-'), templateId: null, title: title.value.trim(), todo: todo.value.trim(), freq: freq.value,
           month: Number(month.value), day: d >= 1 && d <= 31 ? d : null,
           year: freq.value === 'yearly' ? (c.year ?? THIS_YEAR) : Number(year.value),
-          preset: preset.value, amount: yen,
+          preset: c.preset || 'standard', amount: yen, notify: notify.value(),
         };
+        if (existing && !on) item.hidden = true; else delete existing?.hidden;
         if (existing) Object.assign(existing, item); else state.items.push(item);
         dlg.close();
         commit();
@@ -416,6 +500,8 @@ function viewList() {
 function viewYearTable() {
   const occs = occurrencesForYear(ui.year, ctx());
   const out = [h('div', { class: 'list-toolbar' }, yearNav(ui.year, y => { ui.year = y; render(); }))];
+  const nb = notifyBanner();
+  if (nb) out.push(nb);
   const hw = holidayWarning(occs, ui.year);
   if (hw) out.push(hw);
   for (let m = 1; m <= 12; m++) {
@@ -428,6 +514,7 @@ function viewYearTable() {
   }
   const undated = occs.filter(o => !o.m);
   if (undated.length) out.push(h('section', { class: 'list-card' }, h('div', { class: 'list-head' }, h('h2', null, '日付未設定')), undated.map(o => row(o))));
+  out.push(h('button', { type: 'button', class: 'btn-primary btn-block', onclick: openAddSheet }, '＋ 支払い・手続きを足す'));
   return out;
 }
 
@@ -555,28 +642,20 @@ function viewRead() {
 function viewSettings() {
   const p = state.profile;
   // 出来事（退職・引っ越し）から逆算する項目を足していれば、その予定日をここでも直せる
-  const events = [...new Set(state.items.map(i => TEMPLATE_BY_ID.get(i.templateId)?.schedule).filter(sch => sch?.type === 'event').map(sch => sch.event))];
+  const events = [...new Set(state.items.filter(i => !i.hidden).map(i => TEMPLATE_BY_ID.get(i.templateId)?.schedule).filter(sch => sch?.type === 'event').map(sch => sch.event))];
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', class: 'visually-hidden', onchange: e => importBackup(e.target) });
 
   return [
     h('div', { class: 'list-toolbar' }, h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = 'home'; render(); } }, '‹ ホームへ')),
-    h('section', { class: 'list-card' },
-      h('div', { class: 'list-head' }, h('h2', null, '支払い・手続きの項目')),
-      h('p', { class: 'list-note' }, `いま${state.items.length}件。テンプレートから足すか、自分で書けます。使わない項目は、項目を押した先で外せます。`),
-      h('div', { class: 'btn-pair' },
-        h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = 'pick'; render(); } }, 'テンプレートから選ぶ'),
-        h('button', { type: 'button', class: 'btn-ghost', onclick: () => openCustomForm(null) }, '自分で書く'))),
     events.length ? h('section', { class: 'list-card' },
       h('div', { class: 'list-head' }, h('h2', null, '予定日')),
       events.map(k =>
         field(EVENT_LABEL[k], h('input', { type: 'date', value: p.eventDates[k] || '',
           onchange: e => { p.eventDates[k] = e.target.value || null; commit(); } })))) : null,
     h('section', { class: 'list-card' },
-      h('div', { class: 'list-head' }, h('h2', null, 'カレンダーに書き出す')),
-      h('p', { class: 'list-note' }, '.ics ファイルを保存して、Googleカレンダー（取り込み）・iPhoneのカレンダー・TimeTree（Google／Apple連携経由）に入れられます。毎年・n年ごとの予定として入り、通知も付きます（Googleカレンダーは取り込み時に通知が付かないことがあります）。'),
-      h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => {
-        download(buildIcs(ctx(), THIS_YEAR), 'okane-no-shitsuji.ics', 'text/calendar');
-      } }, '.ics を保存')),
+      h('div', { class: 'list-head' }, h('h2', null, 'お知らせ（カレンダーに入れる）')),
+      h('p', { class: 'list-note' }, '登録した項目を、お知らせ付きの予定としてスマホのカレンダーに入れます。'),
+      h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => openCalendarSheet() }, 'カレンダーに入れる')),
     h('section', { class: 'list-card' },
       h('div', { class: 'list-head' }, h('h2', null, 'バックアップ')),
       h('p', { class: 'list-note' }, 'データはこの端末のブラウザの中だけにあります。機種変更やブラウザのデータ消去に備えて、ときどき書き出してください。'),
@@ -644,7 +723,7 @@ function openWipeSheet() {
       h('button', { type: 'button', class: 'btn-danger-fill', onclick: () => {
         if (!wipe(storage)) { toast('削除できませんでした。ブラウザの設定を確認してください'); return; }
         state = defaultState();
-        Object.assign(ui, { tab: 'pick', year: THIS_YEAR, month: THIS_MONTH, listTab: 'year', furuYear: THIS_YEAR, justGenerated: null });
+        Object.assign(ui, { tab: 'items', year: THIS_YEAR, month: THIS_MONTH, listTab: 'year', furuYear: THIS_YEAR, justGenerated: null });
         dlg.close();
         render();
         toast('データを全て削除しました');
@@ -667,95 +746,106 @@ function importBackup(input) {
   });
 }
 
-// ───────────────── テンプレートから選ぶ（初回もここ。診断の代わり：Issue #21） ─────────────────
+// ───────────────── 登録（テンプレートと自分の項目を On／Off。初回もここ：Issue #21） ─────────────────
 
-// 一覧の補足：種類と、いつのものか（決まった日・自分で決める・出来事から逆算）
-function templateWhen(t) {
-  const sch = t.schedule;
-  if (sch.type === 'fixed') return sch.dates.map(d => (d.d ? `${d.m}/${d.d}` : `${d.m}月`)).join('・');
-  if (sch.type === 'user') return '時期は自分で決める';
-  return `${EVENT_LABEL[sch.event]}から計算`;
+// 一覧の補足：いつ（利用者の値が入っていればそれ）・いくら・お知らせの回数
+function itemSub(t, it) {
+  const o = it ? occOf(it) : null;
+  // 今年の回の日付（分割払いは全部）。日が未定なら「〇月」
+  const dates = it ? occurrencesForYear(o?.y ?? THIS_YEAR, { ...ctx(), items: [{ ...it, hidden: false }] }).filter(x => x.m)
+    .map(x => (x.d ? `${x.m}/${x.d}` : `${x.m}月`)) : [];
+  const when = dates.length ? dates.join('・') : t ? (t.schedule.type === 'fixed'
+    ? t.schedule.dates.map(d => (d.d ? `${d.m}/${d.d}` : `${d.m}月`)).join('・')
+    : t.schedule.type === 'user' ? '時期は自分で決める' : `${EVENT_LABEL[t.schedule.event]}から計算`) : '日付未設定';
+  const every = o?.every > 1 ? `${o.every}年ごと` : null;
+  const yen = it && Number.isInteger(it.amount) ? formatYen(it.amount) : '金額未入力';
+  const n = (o?.notifyDaysBefore ?? (t ? t.notifyDaysBefore ?? NOTIFY_PRESETS[t.kind].daysBefore : [])).length;
+  return [when, every, yen, n ? `お知らせ${n}回` : 'お知らせなし'].filter(Boolean).join(' ・ ');
 }
-// まだ何も入れていない項目だけは、選ぶ画面で外せる（入れた値を消さないため）
-const untouched = it => it && Object.keys(it).every(k => k === 'id' || k === 'templateId');
 
-function viewPick() {
+function viewItems() {
   const first = !state.profile.done;
-  const have = new Map(state.items.filter(i => i.templateId).map(i => [i.templateId, i]));
-  const add = ids => { for (const id of ids) if (!have.has(id)) state.items.push({ id, templateId: id }); };
-  // 1件ずつ足したときは、その項目の詳細を開いて月・金額を聞く（答えなくてよい）。初回はまとめて選ぶので開かない
-  const addOne = id => {
-    add([id]);
+  const byT = new Map(state.items.filter(i => i.templateId).map(i => [i.templateId, i]));
+  const isOn = it => !!it && !it.hidden;
+  // テンプレートの On／Off。Off にしても入れた値は残す（hidden）。まだ無ければ作る
+  const setT = (id, v) => {
+    const it = byT.get(id);
+    if (it) { if (v) delete it.hidden; else it.hidden = true; } else if (v) state.items.push({ id, templateId: id });
     commit();
-    if (first) return;
-    const o = occurrencesForYear(THIS_YEAR, ctx()).find(x => x.itemId === id);
-    if (o) openDetail(o);
   };
-  const removeOne = id => { state.items = state.items.filter(i => i.id !== id); commit(); };
+  const openT = id => { const it = byT.get(id) || { id, templateId: id, hidden: true }; const o = occOf(it); if (o) openDetail(o); };
 
   const groups = TEMPLATE_GROUPS.map(g => {
     const ts = g.ids.map(id => TEMPLATE_BY_ID.get(id)).filter(Boolean);
-    const rest = ts.filter(t => !have.has(t.id));
+    const off = ts.filter(t => !isOn(byT.get(t.id)));
     return h('section', { class: 'list-card pick-card', 'aria-label': g.label },
       h('div', { class: 'list-head' }, h('h2', null, g.label),
-        rest.length ? h('button', { type: 'button', class: 'btn-mini', onclick: () => { add(rest.map(t => t.id)); commit(); } }, 'まとめて足す')
-          : h('span', { class: 'list-head-sub' }, 'すべて追加済み')),
+        off.length ? h('button', { type: 'button', class: 'btn-mini', onclick: () => { for (const t of off) { const it = byT.get(t.id); if (it) delete it.hidden; else state.items.push({ id: t.id, templateId: t.id }); } commit(); } }, 'すべて On')
+          : h('span', { class: 'list-head-sub' }, 'すべて On')),
       g.note ? h('p', { class: 'list-note' }, g.note) : null,
       ts.map(t => {
-        const it = have.get(t.id);
-        const on = !!it;
-        const canRemove = on && untouched(it);
-        return h('div', { class: 'row row-static pick-row' },
-          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, t.title),
-            h('div', { class: 'row-sub' }, [t.tag || NOTIFY_PRESETS[t.kind].label, templateWhen(t)].join(' ・ '))),
-          on && !canRemove ? h('span', { class: 'pick-done' }, '追加済み')
-            : h('button', { type: 'button', class: `btn-mini pick-btn${on ? ' is-on' : ''}`, 'aria-pressed': String(on),
-              'aria-label': `${t.title}を${on ? '外す' : '足す'}`, onclick: () => (on ? removeOne(t.id) : addOne(t.id)) }, on ? '✓ 追加済み' : '足す'));
+        const it = byT.get(t.id);
+        return h('div', { class: `row pick-row${isOn(it) ? '' : ' is-off'}`, role: 'button', tabindex: '0',
+            onclick: () => openT(t.id), onkeydown: e => { if (e.key === 'Enter') openT(t.id); } },
+          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, t.title), h('div', { class: 'row-sub' }, itemSub(t, it))),
+          switchBtn(isOn(it), `${t.title}を使う`, v => setT(t.id, v)));
       }));
   });
 
+  const mine = customItems();
+  const customCard = h('section', { class: 'list-card pick-card', 'aria-label': '自分で書いた項目' },
+    h('div', { class: 'list-head' }, h('h2', null, '自分で書いた項目'), h('span', { class: 'list-head-sub' }, `${mine.length}／${customLimit(state.plan)}件`)),
+    mine.map(c => h('div', { class: `row pick-row${c.hidden ? ' is-off' : ''}`, role: 'button', tabindex: '0',
+        onclick: () => openCustomForm(c), onkeydown: e => { if (e.key === 'Enter') openCustomForm(c); } },
+      h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, c.title), h('div', { class: 'row-sub' }, itemSub(null, c))),
+      switchBtn(!c.hidden, `${c.title}を使う`, v => { if (v) delete c.hidden; else c.hidden = true; commit(); }))),
+    h('div', { class: 'form-card' }, h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => openCustomForm(null) }, '＋ 自分で書く（一覧に無いもの）')));
+
+  const count = state.items.filter(isOn).length;
   const start = () => {
     state.profile.done = true;
     state.profile.startedAt = state.profile.startedAt || TODAY;
-    ui.justGenerated = state.items.length;
+    ui.justGenerated = count;
     Object.assign(ui, { tab: 'home', year: THIS_YEAR, month: THIS_MONTH });
     commit();
+    if (count) openCalendarSheet({ first: true });
   };
 
   return [
     first
-      ? h('div', { class: 'diag-head' }, vest('vest vest-xl'), h('div', null, h('h1', null, 'お金の執事'), h('p', { class: 'muted' }, 'Money with Life')))
-      : h('div', { class: 'list-toolbar' }, h('button', { type: 'button', class: 'btn-ghost', onclick: () => { ui.tab = 'home'; render(); } }, '‹ ホームに戻る')),
+      ? h('div', { class: 'diag-head' }, vest('vest vest-xl'), h('div', null, h('h1', null, 'お金の執事'), h('p', { class: 'muted' }, '支払い・手続きのお知らせ')))
+      : h('div', { class: 'items-head' }, h('h1', { class: 'page-h' }, '登録'), h('span', { class: 'list-head-sub' }, `使っている項目 ${count}件`)),
     first
-      ? bubble('年に一度の支払いと手続きを、忘れないようにお知らせします。あなたに関係のあるものを選んでください。あとからいつでも足したり外したりできます。')
-      : h('h1', { class: 'page-h' }, 'テンプレートから選ぶ'),
+      ? bubble('登録した支払い・手続きを、期限の前にお知らせします。いつ・いくら・何日前に知らせるかは、項目ごとに決められます。まずは関係のあるものを On にしてください。あとからいつでも変えられます。')
+      : notifyBanner(),
+    first ? null : h('p', { class: 'muted' }, 'スイッチで On／Off。項目を押すと、いつ払う・いくら・お知らせのタイミングを決められます。Off にしても入れた値は残ります。'),
     ...groups,
-    h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => openCustomForm(null) }, '一覧に無いものを自分で書く'),
+    customCard,
     first ? h('button', { type: 'button', class: 'btn-primary btn-block pick-start', onclick: start },
-      state.items.length ? `これで始める（${state.items.length}件）` : 'あとで選ぶ（空のまま始める）') : null,
+      count ? `これで始める（${count}件）` : 'あとで選ぶ（空のまま始める）') : null,
     first ? h('p', { class: 'muted' }, 'データはこの端末の中だけに保存されます。') : null,
   ];
 }
 
 // ───────────────── 骨組み ─────────────────
 
-const TABS = [['home', 'ホーム'], ['list', '年間リスト'], ['plan', 'ライフプラン'], ['read', '読み物']];
+const TABS = [['home', 'ホーム'], ['items', '登録'], ['list', '年間リスト'], ['plan', 'ライフプラン'], ['read', '読み物']];
 
 function render() {
   const app = document.getElementById('app');
   const scrollKeep = ui.tab === app.dataset.tab ? window.scrollY : 0;
   app.dataset.tab = ui.tab;
-  if (ui.tab === 'pick' && !state.profile.done) { // 初回：下タブ・ヘッダーなしで選ぶ画面だけ
-    app.replaceChildren(h('main', { class: 'main main-diag' }, viewPick()));
+  if (!state.profile.done) { // 初回：下タブ・ヘッダーなしで登録の画面だけ
+    app.replaceChildren(h('main', { class: 'main main-diag' }, viewItems()));
     window.scrollTo(0, scrollKeep);
     return;
   }
-  const views = { home: viewHome, month: viewMonth, pick: viewPick, list: viewList, plan: viewPlan, read: viewRead, settings: viewSettings };
+  const views = { home: viewHome, month: viewMonth, items: viewItems, list: viewList, plan: viewPlan, read: viewRead, settings: viewSettings };
   const view = ui.tab.startsWith('about-') ? viewAbout : views[ui.tab];
   const tabOn = ui.tab === 'month' ? 'home' : ui.tab; // 内訳はホームの続き
   app.replaceChildren(
     h('header', { class: 'app-head' },
-      h('div', { class: 'brand' }, vest(), h('span', null, 'お金の執事')),
+      h('div', { class: 'brand' }, vest(), h('span', null, 'お金の執事'), h('span', { class: 'brand-sub' }, '支払い・手続きのお知らせ')),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': '設定', onclick: () => { ui.tab = 'settings'; render(); } }, '⚙')),
     h('main', { class: 'main' }, view()),
     h('nav', { class: 'tabbar', 'aria-label': 'メイン' }, TABS.map(([k, l]) =>

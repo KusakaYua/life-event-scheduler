@@ -85,6 +85,7 @@ export function bubble(...text) {
 // 下タブのアイコン（線のアイコン。色は currentColor で文字色に合わせる）。固定の文字列だけを innerHTML に入れる
 const TAB_ICONS = {
   home: '<path d="M4 11 L12 4 L20 11 V20 H14.5 V14.5 H9.5 V20 H4 Z"/>',
+  items: '<path d="M10 6.5 H20 M10 12 H20 M10 17.5 H20"/><path d="M4 6.5 L5.5 8 L7.5 5 M4 12 L5.5 13.5 L7.5 10.5 M4 17.5 L5.5 19 L7.5 16"/>',
   list: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9.5 H20 M8 3 V7 M16 3 V7 M7.5 13 H10 M14 13 H16.5 M7.5 16.5 H10"/>',
   plan: '<path d="M4 20 H20"/><path d="M6.5 20 V13 M11 20 V9 M15.5 20 V11 M20 20 V6" />',
   read: '<path d="M12 6.5 C10 5 7 4.5 4 5 V19 C7 18.5 10 19 12 20.5 C14 19 17 18.5 20 19 V5 C17 4.5 14 5 12 6.5 Z M12 6.5 V20.5"/>',
