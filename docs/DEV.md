@@ -33,7 +33,7 @@ npm test           # = node --test（Node 20以上。計算ロジックの検算
 | `app/css/style.css` | 見た目（DADS基準＋差し色） | 自由に。色は `:root` の変数で |
 | `app/sw.js` | オフライン用キャッシュ | ファイルを足したら `SHELL` に追加し `CACHE` の版を上げる（漏れは `tests/deploy.test.js` が検知） |
 | `app/_headers` / `wrangler.toml` | Cloudflare Pages の設定（CSP・キャッシュ・出力先） | 外部の読み込みを足すときは CSP も直す。手順は `docs/DEPLOY.md` |
-| `app/icons/` | アイコン（SVG が元、PNG は `tools/make-icons.sh` で書き出し） | SVG を直したら PNG も書き出す |
+| `app/icons/`・`app/favicon.ico` | アイコン（元絵は `tools/icon-source.webp`。PNG/ICO は `python tools/make-icons.py` で切り抜き・サイズ展開。要 Pillow） | 元絵を差し替えたら書き出してコミット |
 | `muse/` `claude/` | 試作2本（統合元。履歴として残す） | 触らない |
 
 ## 設計の決まりごと
