@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "meta": { "updatedAt": null, "updatedBy": null },
+  "people": [
+    { "id": "self", "relation": "self", "birthYear": 1994, "birthDate": null }
+  ],
+  "income": { "salaryMonthly": 300000, "salaryMode": "gross", "bonusAnnual": 0, "businessMonthly": 0 },
+  "expense": { "livingMonthly": 150000, "housingMonthly": 0 },
+  "assets": { "savings": 1300000 },
+  "events": [],
+  "recurring": []
+}
