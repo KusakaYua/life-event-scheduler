@@ -351,6 +351,10 @@ textarea { resize: vertical; }
 .q-label { font-size: 20px; font-weight: 700; line-height: 1.4; }
 .q-choices { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
 .q-choice { width: 100%; min-height: 56px; text-align: left; font-size: var(--fs-body); }
+/* 選択肢に指・カーソルが乗ったら、押せることがわかるように地を薄くし、枠を深緑にする（選んだ選択肢は深緑のまま） */
+.q-choice:hover { background: var(--c-hover); border-color: var(--c-green); }
+.q-choice[aria-pressed="true"]:hover { background: var(--c-green); }
+.q-choice:active { background: var(--c-green-weak); }
 .q-nav { display: flex; justify-content: space-between; align-items: center; }
 .cat-emoji { margin-right: var(--sp-1); }
 .items-head { display: flex; justify-content: space-between; align-items: baseline; }
