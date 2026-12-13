@@ -3,19 +3,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { INTAKE_QUESTIONS, INTAKE_ATTRS } from '../app/data/intake.js';
 import { TEMPLATES, CATEGORIES, ATTRS } from '../app/data/templates.js';
-import { answerAttrs, matchesPick, candidates, dropped, answered, applyPicks } from '../app/js/intake.js';
+import { answerAttrs, matchesPick, candidates, dropped, applyPicks } from '../app/js/intake.js';
 import { normalize, defaultState } from '../app/js/state.js';
 import { legacyItems } from '../app/js/schedule.js';
 
 const NO = { car: false, spouse: false, child: false, insurance: false, furusato: false };
-const ids = a => candidates({ work: 'other', housing: ['other'], ...NO, ...a }).map(t => t.id);
+const ids = a => candidates({ work: 'other', housing: 'other', ...NO, ...a }).map(t => t.id);
 
-test('質問は7問で、この順。仕事は1つ、住まいは複数。ローンは最初には聞かない', () => {
+test('質問は7問で、この順。どれも1つだけ選ぶ（「次へ」なしで進む）。ローンは最初には聞かない', () => {
   assert.deepEqual(INTAKE_QUESTIONS.map(q => q.key), ['work', 'housing', 'car', 'spouse', 'child', 'insurance', 'furusato']);
   assert.deepEqual(INTAKE_QUESTIONS[0].options.map(o => o.label), ['会社員', '副業している', '自営業', 'それ以外']);
   assert.deepEqual(INTAKE_QUESTIONS[1].options.map(o => o.label), ['持ち家', '賃貸', '実家', 'その他']);
-  assert.equal(INTAKE_QUESTIONS[1].multi, true);
-  assert.ok(INTAKE_QUESTIONS.filter(q => q.key !== 'housing').every(q => !q.multi));
+  assert.ok(INTAKE_QUESTIONS.every(q => !q.multi));
   assert.ok(!INTAKE_QUESTIONS.some(q => /ローン/.test(q.label)));
   // 保険は人の保険だけを聞く
   assert.match(INTAKE_QUESTIONS.find(q => q.key === 'insurance').label, /生命保険・医療保険/);
@@ -42,9 +41,11 @@ test('データの整合：どの項目もちょうど1つの分類と、1つ以
 });
 
 test('属性：仕事・住まいは選んだ値、はい／いいえは「はい」でキー名。「それ以外」「その他」は何も立てない', () => {
-  assert.deepEqual([...answerAttrs({ work: 'side', housing: ['own', 'rent'], car: true, spouse: false, child: true, insurance: null })].sort(),
-    ['car', 'child', 'own', 'rent', 'side']);
-  assert.equal(answerAttrs({ work: 'other', housing: ['other'], ...NO }).size, 0);
+  assert.deepEqual([...answerAttrs({ work: 'side', housing: 'rent', car: true, spouse: false, child: true, insurance: null })].sort(),
+    ['car', 'child', 'rent', 'side']);
+  // 複数選べた頃の答え（配列）も読める
+  assert.deepEqual([...answerAttrs({ housing: ['own', 'rent'] })].sort(), ['own', 'rent']);
+  assert.equal(answerAttrs({ work: 'other', housing: 'other', ...NO }).size, 0);
   assert.equal(answerAttrs({}).size, 0);
 });
 
@@ -73,11 +74,10 @@ test('仕事：会社員／副業／自営業／それ以外で出る候補', ()
   assert.deepEqual(ids({ work: 'other' }), []);
 });
 
-test('住まい：持ち家と賃貸は両方選べば両方。実家・その他は候補なし', () => {
-  assert.deepEqual(ids({ housing: ['own'] }), ['property-tax', 'home-fire-insurance']);
-  assert.deepEqual(ids({ housing: ['rent'] }), ['rent-renewal', 'rent-fire-insurance']);
-  assert.deepEqual(ids({ housing: ['own', 'rent'] }).sort(), ['home-fire-insurance', 'property-tax', 'rent-fire-insurance', 'rent-renewal']);
-  assert.deepEqual(ids({ housing: ['family'] }), []);
+test('住まい：持ち家・賃貸それぞれの候補。実家・その他は候補なし', () => {
+  assert.deepEqual(ids({ housing: 'own' }), ['property-tax', 'home-fire-insurance']);
+  assert.deepEqual(ids({ housing: 'rent' }), ['rent-renewal', 'rent-fire-insurance']);
+  assert.deepEqual(ids({ housing: 'family' }), []);
 });
 
 test('保険（人）：保険料の年払い。仕事があれば控除証明書も。車・家の保険はこの答えでは出ない', () => {
@@ -100,18 +100,9 @@ test('配偶者・子どもは答えを残すだけ（候補は出さない）',
 
 test('候補は分類の順（保険 → 車 → 住まい → その他）に並ぶ', () => {
   const order = CATEGORIES.map(c => c.key);
-  const cats = candidates({ work: 'employee', housing: ['own'], car: true, spouse: true, child: true, insurance: true, furusato: true })
+  const cats = candidates({ work: 'employee', housing: 'own', car: true, spouse: true, child: true, insurance: true, furusato: true })
     .map(t => order.indexOf(TEMPLATES.find(x => x.id === t.id).category));
   assert.deepEqual(cats, [...cats].sort((a, b) => a - b));
-});
-
-test('答え済みかどうか：住まいは1つ以上選んでいれば答え済み。いいえ（false）も答え', () => {
-  const [work, housing, car] = INTAKE_QUESTIONS;
-  assert.ok(!answered(work, {}));
-  assert.ok(answered(work, { work: 'other' }));
-  assert.ok(!answered(housing, { housing: [] }));
-  assert.ok(answered(housing, { housing: ['family'] }));
-  assert.ok(answered(car, { car: false }));
 });
 
 test('候補の反映：On は足す（Off の項目は On に戻し、入れた値は残す）、Off は Off にするだけ、候補外は触らない', () => {
@@ -132,7 +123,7 @@ test('候補の反映：On は足す（Off の項目は On に戻し、入れた
 
 test('保存：最初の質問の答えは profile.intake に残る。壊れた形は null に戻す', () => {
   assert.equal(defaultState().profile.intake, null);
-  const a = { work: 'employee', housing: ['rent'], car: true, spouse: false, child: false, insurance: true, furusato: false };
+  const a = { work: 'employee', housing: 'rent', car: true, spouse: false, child: false, insurance: true, furusato: false };
   assert.deepEqual(normalize({ profile: { done: true, intake: { answers: a, at: '2026-12-13' } } }).profile.intake.answers, a);
   assert.equal(normalize({ profile: { intake: 'x' } }).profile.intake, null);
   assert.equal(normalize({ profile: { intake: { at: '2026-12-13' } } }).profile.intake, null);
@@ -145,8 +136,8 @@ test('v1 からの移行では、v1 に無かった項目（車の買い替え�
 });
 
 test('答え直しで外れる項目：前は候補で、今回は候補でないもの（会社員 → 自営業、車あり → なし）', () => {
-  const prev = { work: 'employee', housing: ['rent'], ...NO, car: true };
-  const next = { work: 'self', housing: ['rent'], ...NO };
+  const prev = { work: 'employee', housing: 'rent', ...NO, car: true };
+  const next = { work: 'self', housing: 'rent', ...NO };
   const got = dropped(prev, next).map(t => t.id);
   assert.ok(got.includes('year-end-adjustment') && got.includes('car-tax') && got.includes('car-replacement'));
   assert.ok(!got.includes('rent-renewal'), '両方で候補のものは外れない');

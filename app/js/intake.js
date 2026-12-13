@@ -4,7 +4,7 @@
 import { INTAKE_QUESTIONS } from '../data/intake.js';
 import { TEMPLATES, CATEGORIES } from '../data/templates.js';
 
-// 答え（{ work:'employee', housing:['rent'], car:true, … }）から立つ属性
+// 答え（{ work:'employee', housing:'rent', car:true, … }）から立つ属性。複数選べた頃の配列の答えも読める
 export function answerAttrs(answers = {}) {
   const out = new Set();
   for (const q of INTAKE_QUESTIONS) {
@@ -34,12 +34,6 @@ export function candidates(answers, templates = TEMPLATES) {
 export function dropped(prevAnswers, answers, templates = TEMPLATES) {
   const now = new Set(candidates(answers, templates).map(t => t.id));
   return candidates(prevAnswers, templates).filter(t => !now.has(t.id));
-}
-
-// 質問に答え終わったか（その問いに答えがあるか）。住まいは1つ以上選んでいれば答え済み
-export function answered(q, answers = {}) {
-  const v = answers[q.key];
-  return q.multi ? Array.isArray(v) && v.length > 0 : v !== undefined && v !== null;
 }
 
 // 候補の On／Off を項目の一覧に反映する（新しい配列を返す）。

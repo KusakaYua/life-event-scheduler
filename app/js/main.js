@@ -3,7 +3,7 @@
 
 import { TEMPLATES, NOTIFY_PRESETS, CUSTOM_PRESETS, TEMPLATE_META, TEMPLATE_GROUPS, CATEGORIES } from '../data/templates.js';
 import { INTAKE_QUESTIONS } from '../data/intake.js';
-import { candidates, dropped, answered, applyPicks } from './intake.js';
+import { candidates, dropped, applyPicks } from './intake.js';
 import {
   occurrencesForYear, occurrencesForYears, pendingNotices, NOTIFY_OPTIONS, validNotify, needsHolidayWarning, holidayDataCovers, upcoming, overdue, isOverdue, monthSummary, noticeDates, noticeRule, dueIso, EVERY_OPTIONS,
 } from './schedule.js';
@@ -852,8 +852,10 @@ function answerText(q, answers) {
 
 // 答え直し（設定・登録から）。前の答えを入れた状態で1問目から
 function startIntake() {
-  const prev = state.profile.intake?.answers;
-  ui.intake = { step: 0, answers: prev ? JSON.parse(JSON.stringify(prev)) : {}, picks: null, redo: state.profile.done };
+  const prev = state.profile.intake?.answers || {};
+  // 複数選べた頃の答え（配列）は、先頭の1つにする（どの質問も1つだけ選ぶ形にしたため）
+  const answers = Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, Array.isArray(v) ? v[0] ?? null : v]));
+  ui.intake = { step: 0, answers, picks: null, redo: state.profile.done };
   ui.tab = 'intake';
   render();
 }
@@ -882,18 +884,9 @@ function viewQuestion(st) {
     render();
   };
   const cur = st.answers[q.key];
-  const options = q.multi
-    ? q.options.map(o => {
-      const on = Array.isArray(cur) && cur.includes(o.value);
-      return h('button', { type: 'button', class: 'choice q-choice', 'aria-pressed': String(on), onclick: () => {
-        const set = new Set(Array.isArray(st.answers[q.key]) ? st.answers[q.key] : []);
-        if (set.has(o.value)) set.delete(o.value); else set.add(o.value);
-        st.answers[q.key] = q.options.map(x => x.value).filter(x => set.has(x)); // 選択肢の順にそろえる
-        render();
-      } }, o.label);
-    })
-    : q.options.map(o => h('button', { type: 'button', class: 'choice q-choice', 'aria-pressed': String(cur === o.value),
-      onclick: () => { st.answers[q.key] = o.value; go(1); } }, o.label));
+  // どの質問も、選んだらすぐ次へ（「次へ」ボタンは置かない）
+  const options = q.options.map(o => h('button', { type: 'button', class: 'choice q-choice', 'aria-pressed': String(cur === o.value),
+    onclick: () => { st.answers[q.key] = o.value; go(1); } }, o.label));
 
   return [
     st.step === 0 && !st.redo
@@ -910,7 +903,6 @@ function viewQuestion(st) {
       h('h2', { class: 'q-label' }, q.label),
       q.note ? h('p', { class: 'muted' }, q.note) : null,
       h('div', { class: 'q-choices' }, options)),
-    q.multi ? h('button', { type: 'button', class: 'btn-primary btn-block', disabled: !answered(q, st.answers), onclick: () => go(1) }, '次へ') : null,
     h('div', { class: 'q-nav' },
       st.step > 0 ? h('button', { type: 'button', class: 'btn-ghost', onclick: () => go(-1) }, '‹ 戻る') : h('span'),
       h('button', { type: 'button', class: 'btn-text', onclick: intakeLeave }, st.redo ? 'やめる' : '質問に答えずに一覧から選ぶ')),

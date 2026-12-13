@@ -6,7 +6,8 @@
 //   - ローンは最初には聞かない（あとで聞く）
 //   - 配偶者・子どもは答えを残すだけで、候補はまだ出さない（あとでライフプラン表の家族の初期値に使う）
 //   - 保険は「人の保険」だけを聞く。車の保険は車の答え、火災保険は住まいの答えから候補に出す（同じことを二度聞かない）
-//   - 仕事は1つだけ選ぶ。住まいは複数選べる
+//   - どの質問も1つだけ選び、選んだらすぐ次へ進む（「次へ」ボタンは置かない）。
+//     住まいも1つ（今住んでいる所）。持ち家と賃貸の両方がある人（単身赴任など）は、もう片方を「登録」タブから足す
 
 const YES_NO = [{ value: true, label: 'はい' }, { value: false, label: 'いいえ' }];
 
@@ -16,7 +17,7 @@ export const INTAKE_QUESTIONS = [
   { key: 'work', short: 'お仕事', label: 'お仕事は？', note: '「副業している」は、会社員で副業の収入もある人です', options: [
     { value: 'employee', label: '会社員' }, { value: 'side', label: '副業している' },
     { value: 'self', label: '自営業' }, { value: 'other', label: 'それ以外' }] },
-  { key: 'housing', short: '住まい', label: '住まいは？', multi: true, note: 'あてはまるものをすべて選んでください', options: [
+  { key: 'housing', short: '住まい', label: '住まいは？', options: [
     { value: 'own', label: '持ち家' }, { value: 'rent', label: '賃貸' },
     { value: 'family', label: '実家' }, { value: 'other', label: 'その他' }] },
   { key: 'car', short: '車', label: '車を持っていますか？', options: YES_NO },
