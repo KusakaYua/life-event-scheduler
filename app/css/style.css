@@ -321,6 +321,20 @@ textarea { resize: vertical; }
 .sieve-row { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-title); border-bottom: 1px solid var(--c-line); }
 .sieve-row.is-total { font-weight: 700; }
 .sieve-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sieve-row.is-sub { padding-left: var(--sp-2); font-size: var(--fs-sub); color: var(--c-muted); }
+/* 押すとその場で開く内訳（社会保険料・住民税） */
+.sieve-more > summary { list-style: none; cursor: pointer; }
+.sieve-more > summary::-webkit-details-marker { display: none; }
+.sieve-more > summary > span:first-child::after { content: "›"; display: inline-block; margin-left: var(--sp-1); color: var(--c-muted); transition: transform .15s; }
+.sieve-more[open] > summary > span:first-child::after { transform: rotate(90deg); }
+.sieve-more > summary:hover { background: var(--c-hover); }
+.sieve-sub { padding: var(--sp-1) 0 var(--sp-2) var(--sp-2); border-bottom: 1px solid var(--c-line); background: #fafaf8; }
+.sieve-sub-row { display: flex; justify-content: space-between; gap: var(--sp-2); padding: 4px var(--sp-1) 4px 0; font-size: var(--fs-title); }
+.sieve-sub-note { display: block; font-size: var(--fs-sub); color: var(--c-muted); }
+.sieve-sub-foot { margin: 4px var(--sp-1) 0 0; font-size: var(--fs-sub); color: var(--c-muted); }
+.sieve-label-link { cursor: pointer; }
+.sieve-label-link:hover rect { stroke: var(--c-green); stroke-width: 1.6; }
+@media (prefers-reduced-motion: reduce) { .sieve-more > summary > span:first-child::after { transition: none; } }
 
 /* ── 定期払いの確認（ホーム） ── */
 .card-check { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-left: 4px solid var(--c-green); }
