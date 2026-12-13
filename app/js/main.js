@@ -31,6 +31,7 @@ const THIS_MONTH = Number(TODAY.slice(5, 7));
 const ui = {
   tab: state.profile.done ? 'home' : 'intake',
   intake: null,              // 最初の質問の途中の状態 { step, answers, picks, redo }（保存しない）
+  itemsJump: null,           // 登録タブを開いたら、この分類（TEMPLATE_GROUPS の key）までスクロールする
   year: THIS_YEAR, month: THIS_MONTH,
   listTab: 'year', furuYear: THIS_YEAR,
   justGenerated: null,
@@ -136,6 +137,9 @@ function notifyPicker(initial, previewFor) {
     value: sorted, touched: () => touched,
   };
 }
+
+// 該当者だけの項目の「該当する人」（省略せず折り返す）
+const whoLine = t => (t?.who ? h('div', { class: 'row-who' }, `該当：${t.who}`) : null);
 
 // スイッチ（On／Off）
 function switchBtn(on, label, onchange) {
@@ -279,12 +283,37 @@ function viewHome() {
 }
 
 // 足す入口（ホームでは登録しない：選び方だけ聞いて、別の画面・シートへ）
+// 分類の入口：分類（CATEGORIES）と、出来事（転職・引っ越し）。押すと登録タブのその並び（TEMPLATE_GROUPS の key）へ
+const ADD_ENTRIES = [
+  { cat: 'insurance', group: 'insurance', sub: '保険料の年払い・控除証明書' },
+  { cat: 'car', group: 'car', sub: '自動車税・車検・自動車保険・運転免許' },
+  { cat: 'home', group: 'own', sub: '固定資産税・賃貸の更新・火災保険' },
+  { cat: 'other', group: 'employee', sub: '確定申告・年末調整・住民税・ふるさと納税など' },
+];
+const ADD_EVENTS = [
+  { group: 'jobchange', label: '転職・退職するとき', sub: '健康保険・年金・住民税の切り替え' },
+  { group: 'move', label: '引っ越すとき', sub: '転出届・転入届・郵便の転送など' },
+];
+
 function openAddSheet() {
+  const goGroup = key => { dlg.close(); ui.tab = 'items'; ui.itemsJump = key; render(); };
+  const entry = (label, sub, key, emoji) => h('button', { type: 'button', class: 'add-entry', onclick: () => goGroup(key) },
+    h('span', { class: 'add-entry-title' }, emoji ? h('span', { class: 'cat-emoji', 'aria-hidden': 'true' }, emoji) : null, label),
+    h('span', { class: 'add-entry-sub' }, sub));
+  const catOf = k => CATEGORIES.find(c => c.key === k);
   const dlg = openSheet('支払い・手続きを足す', [
-    h('div', { class: 'sheet-actions' },
-      h('button', { type: 'button', class: 'btn-ghost btn-opt', onclick: () => { dlg.close(); ui.tab = 'items'; render(); } },
-        'テンプレートから選ぶ（自動車税・車検・ふるさと納税など）'),
-      h('button', { type: 'button', class: 'btn-ghost btn-opt', onclick: () => { dlg.close(); openCustomForm(null); } }, '自分で書く')),
+    h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => goGroup(null) }, 'よくある支払い・手続きから選ぶ'),
+    h('section', { class: 'add-sec', 'aria-label': '分類から選ぶ' },
+      h('h3', { class: 'add-sec-h' }, '分類から選ぶ'),
+      h('div', { class: 'add-grid' }, ADD_ENTRIES.map(e => entry(catOf(e.cat).label, e.sub, e.group, catOf(e.cat).emoji)))),
+    h('section', { class: 'add-sec', 'aria-label': '出来事から選ぶ' },
+      h('h3', { class: 'add-sec-h' }, '出来事から選ぶ'),
+      h('p', { class: 'muted' }, '日付を入れると、期限を計算します'),
+      h('div', { class: 'add-grid' }, ADD_EVENTS.map(e => entry(e.label, e.sub, e.group)))),
+    h('section', { class: 'add-sec', 'aria-label': '一覧に無いもの' },
+      h('h3', { class: 'add-sec-h' }, '一覧に無いもの'),
+      h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { dlg.close(); openCustomForm(null); } }, '自分で書く'),
+      h('p', { class: 'muted' }, 'クレジットカードの年会費、サブスクの解約期限など')),
   ]);
 }
 
@@ -333,6 +362,7 @@ function openDetail(o) {
   const amount = h('input', { type: 'text', inputmode: 'numeric', placeholder: '例：34500', value: s.amount != null ? String(s.amount) : '' });
   const parts = [sw, h('p', { class: 'detail-meta' },
     [o.tag, o.applicableOnly ? '該当者のみ' : null, o.contractBased ? '周期・時期は契約による' : null, dateText(o, true)].filter(Boolean).join(' ・ '))];
+  if (t.who) parts.push(h('p', { class: 'row-who' }, `該当する人：${t.who}`));
   if (o.rollable && !holidayDataCovers(o.y)) parts.push(h('p', { class: 'notice-late' }, HOLIDAY_WARNING));
   if (o.rolled) parts.push(h('p', { class: 'detail-meta' }, `本来の期限 ${o.nominal.m}/${o.nominal.d} が土日祝日・年末年始のため、翌開庁日に延びています`));
 
@@ -790,7 +820,7 @@ function viewItems() {
   const groups = TEMPLATE_GROUPS.map(g => {
     const ts = g.ids.map(id => TEMPLATE_BY_ID.get(id)).filter(Boolean);
     const off = ts.filter(t => !isOn(byT.get(t.id)));
-    return h('section', { class: 'list-card pick-card', 'aria-label': g.label },
+    return h('section', { class: 'list-card pick-card', 'aria-label': g.label, id: `group-${g.key}` },
       h('div', { class: 'list-head' }, h('h2', null, g.label),
         off.length ? h('button', { type: 'button', class: 'btn-mini', onclick: () => { for (const t of off) { const it = byT.get(t.id); if (it) delete it.hidden; else state.items.push({ id: t.id, templateId: t.id }); } commit(); } }, 'すべて On')
           : h('span', { class: 'list-head-sub' }, 'すべて On')),
@@ -799,7 +829,7 @@ function viewItems() {
         const it = byT.get(t.id);
         return h('div', { class: `row pick-row${isOn(it) ? '' : ' is-off'}`, role: 'button', tabindex: '0',
             onclick: () => openT(t.id), onkeydown: e => { if (e.key === 'Enter') openT(t.id); } },
-          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, t.title), h('div', { class: 'row-sub' }, itemSub(t, it))),
+          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, t.title), h('div', { class: 'row-sub' }, itemSub(t, it)), whoLine(t)),
           switchBtn(isOn(it), `${t.title}を使う`, v => setT(t.id, v)));
       }));
   });
@@ -835,8 +865,8 @@ function viewItems() {
     first ? null : h('button', { type: 'button', class: 'btn-text', onclick: () => startIntake() }, '質問に答えて候補を出す ›'),
     ...groups,
     customCard,
-    first ? h('button', { type: 'button', class: 'btn-primary btn-block pick-start', onclick: start },
-      count ? `これで始める（${count}件）` : 'あとで選ぶ（空のまま始める）') : null,
+    first ? h('div', { class: 'pick-bar' }, h('button', { type: 'button', class: 'btn-primary btn-block', onclick: start },
+      count ? `これで始める（${count}件）` : 'あとで選ぶ（空のまま始める）')) : null,
     first ? h('p', { class: 'muted' }, 'データはこの端末の中だけに保存されます。') : null,
   ];
 }
@@ -939,14 +969,14 @@ function viewCandidates(st) {
 
   return [
     bubble(list.length
-      ? `答えから、${list.length}件の候補を出しました。要らないものは Off にしてください。いつ・いくら・何日前に知らせるかは、あとから項目ごとに決められます。`
+      ? `答えから、${list.length}件の候補を出しました。全部 On のまま始めて大丈夫です。要らないものがあれば、それだけ Off にしてください。いつ・いくら・何日前に知らせるかは、あとから項目ごとに決められます。`
       : '答えから出せる候補はありませんでした。下の「これで始める」のあと、「登録」タブで一覧から選べます。'),
     ...byCat.map(({ c, ts }) => h('section', { class: 'list-card pick-card', 'aria-label': c.label },
       h('div', { class: 'list-head' }, h('h2', null, h('span', { class: 'cat-emoji', 'aria-hidden': 'true' }, c.emoji), c.label),
         h('span', { class: 'list-head-sub' }, `${ts.filter(t => st.picks[t.id]).length}／${ts.length}件 On`)),
       ts.map(t => h('div', { class: `row pick-row${st.picks[t.id] ? '' : ' is-off'}` },
         h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, t.title),
-          h('div', { class: 'row-sub' }, [t.attrs.join('・'), t.applicableOnly ? '該当者のみ' : null].filter(Boolean).join(' ・ '))),
+          h('div', { class: 'row-sub' }, [t.attrs.join('・'), t.applicableOnly ? '該当者のみ' : null].filter(Boolean).join(' ・ ')), whoLine(t)),
         switchBtn(!!st.picks[t.id], `${t.title}を使う`, v => { st.picks[t.id] = v; render(); }))))),
     gone.length ? h('section', { class: 'list-card pick-card', 'aria-label': '答えが変わって外れる項目' },
       h('div', { class: 'list-head' }, h('h2', null, '答えが変わって外れる項目')),
@@ -957,8 +987,8 @@ function viewCandidates(st) {
     h('p', { class: 'muted' }, st.redo
       ? 'ここに出ていない項目は変わりません。転職・引っ越し・運転免許などは「登録」タブから足せます。'
       : '転職・引っ越し・運転免許などは、あとから「登録」タブで足せます。データはこの端末の中だけに保存されます。'),
-    h('button', { type: 'button', class: 'btn-primary btn-block pick-start', onclick: finish },
-      st.redo ? `反映する（${onCount}件 On）` : onCount ? `これで始める（${onCount}件）` : 'これで始める'),
+    h('div', { class: 'pick-bar' }, h('button', { type: 'button', class: 'btn-primary btn-block', onclick: finish },
+      st.redo ? `反映する（${onCount}件 On）` : onCount ? `これで始める（${onCount}件）` : 'これで始める')),
     h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { st.step = INTAKE_QUESTIONS.length - 1; render(); } }, '‹ 答えを直す'),
   ];
 }
@@ -989,6 +1019,10 @@ function render() {
       h('button', { type: 'button', class: tabOn === k ? 'is-on' : '', 'aria-current': tabOn === k ? 'page' : null,
         onclick: () => { ui.tab = k; render(); } }, tabIcon(k), h('span', { class: 'tab-label' }, l)))));
   window.scrollTo(0, scrollKeep);
+  if (ui.tab === 'items' && ui.itemsJump) { // 足すシートの分類から来たとき
+    document.getElementById(`group-${ui.itemsJump}`)?.scrollIntoView({ block: 'start' });
+    ui.itemsJump = null;
+  }
 }
 
 render();

@@ -338,7 +338,11 @@ textarea { resize: vertical; }
 .pick-card .list-head { align-items: center; }
 .pick-row { grid-template-columns: minmax(0, 1fr) auto; }
 .pick-row.is-off .row-title { color: var(--c-muted); }
-.pick-start { position: sticky; bottom: var(--sp-3); }
+/* 下に残るボタンは白い帯に載せる（ボタンが一覧の行に浮いて重なって見えないように）。帯は画面の端まで */
+.pick-bar { position: sticky; bottom: 0; z-index: 2; margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom));
+  background: var(--c-bg); border-top: 1px solid var(--c-line); }
+.row-who { font-size: var(--fs-sub); color: var(--c-text); line-height: 1.5; white-space: normal; margin-top: 2px; }
+.pick-card[id] { scroll-margin-top: calc(52px + var(--sp-2)); }
 .btn-opt { justify-content: flex-start; text-align: left; width: 100%; }
 
 /* ── 最初の質問（1画面に1問ずつ） ── */
@@ -357,6 +361,16 @@ textarea { resize: vertical; }
 .q-choice:active { background: var(--c-green-weak); }
 .q-nav { display: flex; justify-content: space-between; align-items: center; }
 .cat-emoji { margin-right: var(--sp-1); }
+
+/* ── 足すシート（よくある支払い・手続き／分類／出来事／自分で書く） ── */
+.add-sec { display: grid; gap: var(--sp-2); }
+.add-sec-h { margin: 0; font-size: var(--fs-title); font-weight: 700; color: var(--c-muted); }
+.add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.add-entry { display: grid; gap: 2px; align-content: start; min-height: 72px; padding: var(--sp-2) var(--sp-3); text-align: left; cursor: pointer;
+  border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-bg); color: var(--c-text); }
+.add-entry:hover { background: var(--c-hover); border-color: var(--c-green); }
+.add-entry-title { font-size: var(--fs-body); font-weight: 700; }
+.add-entry-sub { font-size: var(--fs-sub); color: var(--c-muted); line-height: 1.4; }
 .items-head { display: flex; justify-content: space-between; align-items: baseline; }
 /* スイッチ：つまみが左右に動く。On は深緑の地に白いつまみ（右）、Off は灰色の地（左）。押せる範囲は48px */
 .switch { position: relative; flex: none; width: 56px; height: var(--row-h); padding: 0; border: 0; background: none; cursor: pointer; }

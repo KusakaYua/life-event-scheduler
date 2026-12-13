@@ -17,6 +17,7 @@
 //   editable       : true なら fixed の月日を利用者が直せる（自治体・勤務先で違うもの）
 //   contractBased  : true なら周期・時期は契約による（一覧に「契約による」と出す）
 //   applicableOnly : 該当者だけの項目（期限超過の件数に数えない）
+//   who            : 該当者だけの項目の「該当する人」（一覧に1行で出す）。todo・tip にある条件だけを短くする（新しい条件は足さない）
 //   selfPlanned    : 制度の期限ではなく、自分で決める目安（車の買い替えなど）。出典を持たない
 //   todo / tip     : やること / お得メモ（1行）
 //   sources        : 出典（政府・自治体の一次情報の個別ページ）
@@ -84,6 +85,7 @@ export const TEMPLATES = [
   {
     id: 'tax-return-employee', title: '確定申告（該当者のみ）', kind: 'deadline',
     category: 'other', attrs: ['税金'], pick: ['employee'],
+    who: '給与・退職所得以外の所得が合計20万円を超える人、医療費控除などで還付を受ける人',
     when: { work: 'employee' }, applicableOnly: true, roll: true,
     schedule: { type: 'fixed', dates: [{ m: 3, d: 15 }] },
     todo: '給与・退職所得以外の所得が合計20万円を超える人、医療費控除などで還付を受ける人は申告する（例年2/16〜3/15）',
@@ -130,6 +132,7 @@ export const TEMPLATES = [
   {
     id: 'consumption-tax-self', title: '消費税の確定申告（該当者のみ）', kind: 'deadline',
     category: 'other', attrs: ['税金'], pick: ['self'],
+    who: 'インボイス発行事業者、基準期間（2年前）や特定期間の課税売上高が1,000万円超、課税事業者を選んだ人など',
     when: { work: 'self' }, applicableOnly: true, roll: true,
     schedule: { type: 'fixed', dates: [{ m: 3, d: 31 }] },
     todo: '課税事業者は申告・納付する',
@@ -140,6 +143,7 @@ export const TEMPLATES = [
   {
     id: 'prepaid-income-tax', title: '所得税の予定納税（該当者のみ）', kind: 'payment',
     category: 'other', attrs: ['税金'], pick: ['self'],
+    who: '6/15までに税務署から通知が届いた人（予定納税基準額が15万円以上の人）',
     when: { work: 'self' }, applicableOnly: true, roll: true,
     schedule: { type: 'fixed', dates: [{ m: 7, d: 31, label: '第1期' }, { m: 11, d: 30, label: '第2期' }] },
     todo: '6/15までに税務署から通知が届いた人だけ。通知の金額を納付する',
@@ -150,6 +154,7 @@ export const TEMPLATES = [
   {
     id: 'business-tax', title: '個人事業税（該当者のみ）', kind: 'payment',
     category: 'other', attrs: ['税金'], pick: ['self'],
+    who: '都道府県から納税通知書が届いた人',
     when: { work: 'self' }, applicableOnly: true, editable: true,
     schedule: { type: 'fixed', dates: [{ m: 8, d: null, label: '第1期' }, { m: 11, d: null, label: '第2期' }] },
     todo: '都道府県から納税通知書が届いた人だけ。通知書の納期で納付する',
@@ -183,6 +188,7 @@ export const TEMPLATES = [
   {
     id: 'pension-prepay-self', title: '国民年金保険料の前納の申込（該当者のみ）', kind: 'deadline', tag: 'お知らせ',
     category: 'other', attrs: ['社会保険'], pick: ['self'],
+    who: '口座振替・クレジットカードで前納（まとめて前払い）したい人',
     when: { work: 'self' }, applicableOnly: true,
     // 口座振替・クレジットカードで前納する場合の申込期限。現金（納付書）前納の納付期限（4月末・10月末）とは別
     schedule: { type: 'fixed', dates: [
@@ -221,6 +227,7 @@ export const TEMPLATES = [
   {
     id: 'furusato-onestop', title: 'ワンストップ特例の申請期限（該当者のみ）', kind: 'deadline',
     category: 'other', attrs: ['税金', 'ふるさと納税'], pick: ['furusato', 'employee'],
+    who: '確定申告が不要な給与所得者等で、寄附先が5団体以内の人',
     when: { furusato: true, work: 'employee' }, applicableOnly: true,
     schedule: { type: 'fixed', dates: [{ m: 1, d: 10 }] },
     todo: '前年に寄附した自治体へ申請書を出す（1/10必着）。申請後に住所が変わったら変更届も1/10まで。1/10が土日祝日の年は郵便が前の平日までに届くよう早めに出す（受付の扱いは寄附先の案内を確認）',
@@ -259,6 +266,7 @@ export const TEMPLATES = [
   {
     id: 'insurance-certificate', title: '保険料控除証明書が届く（該当者のみ）', kind: 'deadline', tag: 'お知らせ',
     category: 'insurance', attrs: ['保険', '税金'], pick: ['insurance', ['employee', 'side', 'self']],
+    who: '生命保険・地震保険などに入っている人',
     when: { work: ['employee', 'self'] }, applicableOnly: true,
     schedule: { type: 'fixed', dates: [{ m: 10, d: null }] },
     notifyDaysBefore: [0],
@@ -389,6 +397,7 @@ export const TEMPLATES = [
   {
     id: 'job-health-dependent', title: '家族の健康保険の扶養に入る（該当者のみ）', kind: 'procedure',
     category: 'other', attrs: ['手続き', '社会保険'],
+    who: '次の入社まで空き、家族の扶養に入る人',
     when: { jobchange: true }, applicableOnly: true,
     schedule: { type: 'event', event: 'jobchange', offsetDays: 6 },
     todo: '次の入社まで空き、家族の扶養に入る場合。家族の勤務先経由で、資格喪失日（退職日の翌日）から原則5日以内に届け出る',
@@ -399,6 +408,7 @@ export const TEMPLATES = [
   {
     id: 'job-health-nhi', title: '国民健康保険に入る（該当者のみ）', kind: 'procedure',
     category: 'other', attrs: ['手続き', '社会保険'],
+    who: '次の入社まで空き、国保に入る人',
     when: { jobchange: true }, applicableOnly: true,
     schedule: { type: 'event', event: 'jobchange', offsetDays: 15 },
     todo: '次の入社まで空き、国保に入る場合。市区町村で、資格喪失日（退職日の翌日）から14日以内に届け出る',
@@ -409,6 +419,7 @@ export const TEMPLATES = [
   {
     id: 'job-health-voluntary', title: '健康保険の任意継続（該当者のみ）', kind: 'procedure',
     category: 'other', attrs: ['手続き', '社会保険'],
+    who: '次の入社まで空き、任意継続にする人（被保険者期間が継続して2か月以上あることなどが条件）',
     when: { jobchange: true }, applicableOnly: true,
     schedule: { type: 'event', event: 'jobchange', offsetDays: 21 },
     todo: '次の入社まで空き、任意継続にする場合。資格喪失日（退職日の翌日）から20日以内に申し出る',
@@ -419,6 +430,7 @@ export const TEMPLATES = [
   {
     id: 'job-pension', title: '国民年金への切り替え（該当者のみ）', kind: 'procedure',
     category: 'other', attrs: ['手続き', '社会保険'],
+    who: '次の入社まで空く20〜60歳の人',
     when: { jobchange: true }, applicableOnly: true,
     schedule: { type: 'event', event: 'jobchange', offsetDays: 15 },
     todo: '次の入社まで空く20〜60歳の人。退職日の翌日から14日以内に市区町村で第1号への切り替えを届け出る。配偶者の扶養（第3号）になる場合は配偶者の勤務先へ',
@@ -439,6 +451,7 @@ export const TEMPLATES = [
   {
     id: 'job-unemployment', title: '離職票が届いたら失業給付を判断（該当者のみ）', kind: 'procedure', tag: 'お知らせ',
     category: 'other', attrs: ['手続き', '社会保険'],
+    who: '次の入社まで空く人',
     when: { jobchange: true }, applicableOnly: true,
     schedule: { type: 'event', event: 'jobchange', offsetDays: 14 },
     todo: '次の入社まで空く場合。会社の手続の後に離職票が届くので、ハローワークで手続するか決める（この日付は目安で、法定の期限ではない）',

@@ -10,6 +10,8 @@
 //     住まいも1つ（今住んでいる所）。持ち家と賃貸の両方がある人（単身赴任など）は、もう片方を「登録」タブから足す
 
 const YES_NO = [{ value: true, label: 'はい' }, { value: false, label: 'いいえ' }];
+// 配偶者・子ども：いまは候補に使わない。あとで使うために聞いていることを、そのまま伝える
+const LATER = 'いまは支払いの候補には使いません。あとでライフプラン表（家族の見通し）を作るときに使うため、先に聞いています';
 
 // short は設定の「答えの一覧」で使う短い見出し。
 // 答えの値 → 立つ属性。work と housing は選んだ値そのものが属性（'other' は何も立てない）。はい／いいえは「はい」でキー名が立つ
@@ -21,8 +23,8 @@ export const INTAKE_QUESTIONS = [
     { value: 'own', label: '持ち家' }, { value: 'rent', label: '賃貸' },
     { value: 'family', label: '実家' }, { value: 'other', label: 'その他' }] },
   { key: 'car', short: '車', label: '車を持っていますか？', options: YES_NO },
-  { key: 'spouse', short: '配偶者', label: '配偶者はいますか？', options: YES_NO },
-  { key: 'child', short: '子ども', label: '子どもはいますか？', options: YES_NO },
+  { key: 'spouse', short: '配偶者', label: '配偶者はいますか？', note: LATER, options: YES_NO },
+  { key: 'child', short: '子ども', label: '子どもはいますか？', note: LATER, options: YES_NO },
   { key: 'insurance', short: '保険（人）', label: '生命保険・医療保険に入っていますか？', note: '車・家の保険は除きます（車・住まいの答えから候補に出します）', options: YES_NO },
   { key: 'furusato', short: 'ふるさと納税', label: 'ふるさと納税をしていますか？', options: YES_NO },
 ];

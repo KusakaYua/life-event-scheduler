@@ -143,3 +143,14 @@ test('答え直しで外れる項目：前は候補で、今回は候補でな�
   assert.ok(!got.includes('rent-renewal'), '両方で候補のものは外れない');
   assert.deepEqual(dropped(next, next), []);
 });
+
+test('該当者のみの項目には、該当する人の説明（who）がある。該当者のみでない項目には付けない', () => {
+  for (const t of TEMPLATES) {
+    if (t.applicableOnly) assert.ok(typeof t.who === 'string' && t.who.length > 0 && t.who.length <= 60, `${t.id}: who`);
+    else assert.equal(t.who, undefined, `${t.id}: 該当者のみでないのに who がある`);
+  }
+});
+
+test('配偶者・子どもの質問には、あとで使うために聞いていることを書く', () => {
+  for (const k of ['spouse', 'child']) assert.match(INTAKE_QUESTIONS.find(q => q.key === k).note, /あとで/);
+});
