@@ -241,8 +241,11 @@ textarea { resize: vertical; }
 .answers dd { margin: 0; }
 
 /* ── シート（詳細・入力） ── */
+/* 中身の量にかかわらず、画面の上近くまで被せる（中身が少ないと下に小さく出て見づらかったため）。
+   上にだけ少し隙間を残して、下の画面に重なっていることがわかるようにする。dvh 非対応のブラウザは vh で */
 .sheet {
-  width: 100%; max-width: 560px; max-height: 90vh; margin: auto auto 0; padding: 0;
+  width: 100%; max-width: 560px; height: calc(100vh - 24px); height: calc(100dvh - max(24px, env(safe-area-inset-top))); max-height: none;
+  margin: auto auto 0; padding: 0; overflow-y: auto; overscroll-behavior: contain;
   border: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--c-bg); color: var(--c-text);
 }
 .sheet::backdrop { background: rgba(0, 0, 0, .4); }
@@ -337,6 +340,19 @@ textarea { resize: vertical; }
 .pick-row.is-off .row-title { color: var(--c-muted); }
 .pick-start { position: sticky; bottom: var(--sp-3); }
 .btn-opt { justify-content: flex-start; text-align: left; width: 100%; }
+
+/* ── 最初の質問（1画面に1問ずつ） ── */
+.q-progress { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sub); color: var(--c-muted); }
+.q-progress-num { flex: none; min-width: 3em; }
+.q-progress-bar { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+.q-progress-bar > span { height: 4px; background: var(--c-line); }
+.q-progress-bar > span.is-on { background: var(--c-green); }
+.q-card { display: grid; gap: var(--sp-2); padding: var(--sp-3) 0; }
+.q-label { font-size: 20px; font-weight: 700; line-height: 1.4; }
+.q-choices { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
+.q-choice { width: 100%; min-height: 56px; text-align: left; font-size: var(--fs-body); }
+.q-nav { display: flex; justify-content: space-between; align-items: center; }
+.cat-emoji { margin-right: var(--sp-1); }
 .items-head { display: flex; justify-content: space-between; align-items: baseline; }
 /* スイッチ：つまみが左右に動く。On は深緑の地に白いつまみ（右）、Off は灰色の地（左）。押せる範囲は48px */
 .switch { position: relative; flex: none; width: 56px; height: var(--row-h); padding: 0; border: 0; background: none; cursor: pointer; }

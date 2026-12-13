@@ -24,8 +24,8 @@ export function validNotify(v) {
   return [...new Set(v)].sort((a, b) => b - a);
 }
 
-// 利用者が選べる周期（年）。免許の3年/5年、保険の長期契約などに対応する
-export const EVERY_OPTIONS = [1, 2, 3, 4, 5, 10];
+// 利用者が選べる周期（年）。免許の3年/5年、保険の長期契約、車の買い替え（7年前後）などに対応する
+export const EVERY_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 10];
 
 // 「つぎの支払い」を探す年数。10年ごとの項目しかない人でも見つかるように
 const NEXT_UP_YEARS = 11;
@@ -171,7 +171,8 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // 保存データの移行（state.js）と、ctx.items を渡さないテストで使う
 export function legacyItems({ profile, settings = {}, customs = [], templates = TEMPLATES }) {
   return [
-    ...templates.filter(t => matches(t.when, profile) && !settings[t.id]?.hidden).map(t => {
+    // when の無い項目（v1 の後に足したもの：車の買い替えなど）は v1 の一覧に無かったので移さない
+    ...templates.filter(t => t.when && matches(t.when, profile) && !settings[t.id]?.hidden).map(t => {
       const { hidden, ...s } = settings[t.id] || {};
       return { ...s, id: t.id, templateId: t.id };
     }),
@@ -217,7 +218,7 @@ export function occurrencesForYears(from, count, ctx) {
 
 // 診断の答えで有効になるテンプレート（v1 のデータの移行に使う）
 export function activeTemplates(profile, templates = TEMPLATES) {
-  return templates.filter(t => matches(t.when, profile));
+  return templates.filter(t => t.when && matches(t.when, profile));
 }
 
 // 次に払う（やる）もの：未チェックで期限が今日以降のうち、期限が最も早いもの。
