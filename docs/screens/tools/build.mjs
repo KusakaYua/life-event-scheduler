@@ -2,7 +2,8 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 const G = process.argv[2];
 const VERSIONS = [
-  ['current', '今（#23 マージ後）テンプレートから選ぶ・「登録」タブ・お知らせを前に', true],
+  ['current', '今（#30 マージ後）入口：ホームの画面説明→状況に近いもの・篩2段・ホームの箱の高さ', true],
+  ['e8488a0', '#23 テンプレートから選ぶ・「登録」タブ・お知らせを前に', true],
   ['be934e5', '#19 ホームを試作の形に・前提を設定の先へ', true],
   ['0dca349', '#16 色・文字・線を DADS と試作に寄せる'],
   ['8b6978b', '#13 データ全削除・ファビコン・篩のアニメーション'],

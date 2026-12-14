@@ -47,9 +47,37 @@ const tryShot = async (fn) => { try { await fn(); } catch (e) { errs.push(String
 // 1. 最初の画面（データなし）。#22 より前は初回の診断、#22 からは登録（テンプレートを On にして始める）
 await go();
 await ev('localStorage.clear(); true'); await go();
-const firstIsItems = await ev(`!!document.querySelector('.pick-card')`);
+// #30 からは、空のホーム →（説明を始める）画面説明（スポットライト）→ 状況に近いもの → 項目が On の一覧
+// #27 は最初の質問（1問ずつ・7問）。見本データと同じ答え（会社員・持ち家・車あり・保険あり・ふるさと納税あり）で候補まで進む
+const firstIsTour = await ev(`!!document.querySelector('.tour')`);
+const firstIsIntake = !firstIsTour && await ev(`!!document.querySelector('.q-card')`);
+const firstIsItems = firstIsTour || firstIsIntake || await ev(`!!document.querySelector('.pick-card')`);
+const answer = async label => { await ev(`(()=>{const b=[...document.querySelectorAll('.q-choice')].find(e=>e.textContent.trim()===${JSON.stringify(label)});if(!b)throw new Error('no choice');b.click();return true})()`).then(v => { if (v !== true) throw new Error('no choice ' + label); }); await sleep(400); };
+const tourBtn = async label => { await ev(`(()=>{const b=[...document.querySelectorAll('.tour-card button')].find(e=>e.textContent.trim().startsWith(${JSON.stringify(label)}));if(!b)throw new Error('no tour button');b.click();return true})()`).then(v => { if (v !== true) throw new Error('no tour button ' + label); }); await sleep(500); };
+// 画面説明は画面に重ねて出すので、ページ全体ではなく見えている範囲を撮る
+const view = { full: false };
 try {
-  if (firstIsItems) await shot('01-first', '最初の画面（項目を選ぶ）', 'データが無いとき。関係のあるテンプレートを On にして始める');
+  if (firstIsTour) {
+    await shot('01-first', '最初の画面（空のホーム）', 'データが無いとき。まずホームをそのまま見せ、「説明を始める」で画面説明へ', view);
+    await tourBtn('説明を始める');
+    await shot('01b-tour-month', '画面説明 1：その月の支払い・手続き', '説明する場所以外を暗くし、吹き出しで説明する。1・2段目の吹き出しは枠のすぐ下', view);
+    await tourBtn('次へ');
+    await shot('01c-tour-year', '画面説明 2：年間の支払い', '「次へ」は段が進むごとに上から下へ移る', view);
+    await tourBtn('次へ'); await tourBtn('次へ');
+    await shot('01d-tour-tabs', '画面説明 4：下のタブ', '3段目からは吹き出しを画面の下に出す（「次へ」の位置が止まる）', view);
+    await tourBtn('次へ');
+    await shot('01e-tour-end', '画面説明のあと：まずは項目を入れましょう', '「状況に近いものを選ぶ」へ', view);
+    await tourBtn('状況に近いものを選ぶ');
+    await shot('01f-persona', '状況に近いものを選ぶ', '会社員（賃貸）／会社員（持ち家・車あり）／会社員＋副業／自営業。どれでもなければ一覧から自分で選ぶ');
+    await ev(`(()=>{const b=[...document.querySelectorAll('.persona-choice')].find(e=>e.textContent.includes('持ち家・車あり'));b.click();return true})()`); await sleep(500);
+    await shot('01g-candidates', '選んだパターンの項目（会社員・持ち家・車あり）', 'パターンによくある項目は On、車・ふるさと納税の項目は Off で並べる。要らないものを Off にして「これで始める」');
+  } else if (firstIsIntake) {
+    await shot('01-first', '最初の質問（1問目）', 'データが無いとき。1画面に1問ずつ7問。選ぶとすぐ次へ');
+    await answer('会社員'); await answer('持ち家'); await answer('はい');
+    await shot('01b-question', '最初の質問（4問目）', '上に進み具合。「‹ 戻る」で前の質問へ');
+    await answer('いいえ'); await answer('いいえ'); await answer('はい'); await answer('はい');
+    await shot('01c-candidates', '最初の質問：答えから出た候補', '分類ごとにスイッチ On で並ぶ。要らないものだけ Off にして「これで始める」');
+  } else if (firstIsItems) await shot('01-first', '最初の画面（項目を選ぶ）', 'データが無いとき。関係のあるテンプレートを On にして始める');
   else await shot('01-diagnosis', '初回の診断', 'データが無いときの最初の画面');
 } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 
@@ -95,11 +123,24 @@ try { await click('＋ 寄附を記録'); await shot('09-furusato-form', '寄附
 try { await click('支払いメモ'); await shot('10-list-payments', '年間リスト：支払いメモ'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 
 try { await tab('ライフプラン'); await shot('11-plan', 'ライフプラン', '見通し・ライフプラン表・家族と収入・出来事・手残りの試算（篩）・これから'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
+// #28 から：表の「社会保険料」を押すと、その場で内訳が開く
+if (await ev(`!!document.querySelector('.sieve-more')`)) await tryShot(async () => {
+  await ev(`(()=>{const d=document.querySelector('.sieve-more');d.open=true;d.scrollIntoView({block:'start'});return true})()`);
+  await shot('11b-sieve-social', 'ライフプラン：手残りの試算（社会保険料の内訳を開いたところ）', '社会保険料・住民税は押すと内訳が開く。消費税は手残りの砂山のてっぺん（うち消費税）');
+  await ev(`document.querySelectorAll('.sieve-more').forEach(d=>d.open=false); true`);
+});
 try { await click('.row-btn'); await shot('12-plan-person', '家族と収入を直す（シート）'); await closeSheet(); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 
 try { await tab('読み物'); await shot('13-read', '読み物', '入口だけ（中身は準備中）'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 
 try { await click('[aria-label="設定"]'); await shot('14-settings', '設定（歯車）'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
+// #30 から：設定の「画面の説明を見る」は見本の項目を入れたホームで説明する（見本は保存しない）
+if (await ev(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='画面の説明を見る')`)) await tryShot(async () => {
+  await click('画面の説明を見る'); await tourBtn('説明を始める'); await tourBtn('次へ');
+  await shot('14b-tour-sample', '設定から：画面の説明（見本入り）', '見本の項目を入れたホームで同じ説明を出す。見本は保存しない', view);
+  await tourBtn('‹ 戻る'); await tourBtn('‹ 戻る'); await tourBtn('説明を飛ばす');
+  await click('[aria-label="設定"]');
+});
 try { await click('支払い・手続きの項目について'); await shot('15-about-items', '前提と出典：項目について'); await click('‹ 設定に戻る'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 try { await click('ライフプラン表の前提と根拠'); await shot('16-about-plan', '前提と出典：ライフプラン表の前提と根拠'); await click('‹ 設定に戻る'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
 try { await click('手残りの試算の前提'); await shot('17-about-sieve', '前提と出典：手残りの試算'); await click('‹ 設定に戻る'); } catch (e) { errs.push(String(e.message||e).slice(0,120)); await closeSheet(); }
