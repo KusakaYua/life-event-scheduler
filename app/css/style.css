@@ -121,7 +121,7 @@ a { color: var(--c-green); }
 /* ── ホーム（試作：〇月の支払い・手続き → 年間の棒グラフ → タイムライン） ── */
 .sec-h { font-size: var(--fs-h); font-weight: 700; padding-left: var(--sp-2); border-left: 4px solid var(--c-green); line-height: 1.4; margin-bottom: var(--sp-2); }
 .page-h { font-size: 18px; font-weight: 700; }
-.hero { display: grid; gap: 2px; width: 100%; padding: var(--sp-3); border: 2px solid var(--c-gold); background: var(--c-bg); text-align: left; cursor: pointer; color: var(--c-text); }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: var(--sp-3); border: 2px solid var(--c-gold); background: var(--c-bg); text-align: left; cursor: pointer; color: var(--c-text); }
 .hero:hover { background: var(--c-hover); }
 .hero-lbl { font-size: var(--fs-title); color: var(--c-muted); }
 .hero-num { font-size: 32px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; min-height: 1.2em; }
@@ -129,8 +129,9 @@ a { color: var(--c-green); }
 /* 次の支払い：合計より1段小さく。区切り線で合計と分ける */
 .hero-next { display: grid; gap: 0; margin: var(--sp-2) 0 var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--c-line); }
 .hero-next-lbl { font-size: var(--fs-sub); color: var(--c-muted); font-weight: 700; }
-.hero-next-title { font-size: var(--fs-num); font-weight: 700; line-height: 1.4; }
+.hero-next-title { font-size: var(--fs-num); font-weight: 700; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 1行に収めて箱の高さをそろえる */
 .hero-next-sub { font-size: var(--fs-title); color: var(--c-green); font-weight: 700; }
+.hero-next.is-none .hero-next-title { color: var(--c-muted); }
 .tl-card { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-line); }
 .tl { list-style: none; margin: 0 0 0 var(--sp-2); padding: 0 0 0 var(--sp-3); border-left: 2px solid var(--c-line); }
 .tl li { position: relative; }
@@ -405,3 +406,29 @@ textarea { resize: vertical; }
 .cal-steps { margin: 0; padding-left: 1.2em; display: grid; gap: var(--sp-1); font-size: var(--fs-title); }
 .brand-sub { font-size: var(--fs-sub); font-weight: 400; color: var(--c-muted); }
 .notice-link { gap: var(--sp-2); padding-block: var(--sp-2); }
+
+/* 入口：画面説明（スポットライト）。説明する場所以外を暗くして、吹き出しで説明する */
+html.is-touring { overflow: hidden; }
+.tour { position: fixed; inset: 0; z-index: 50; }
+.tour.is-center { background: rgba(20, 20, 20, 0.62); }
+.tour-hole { position: fixed; border-radius: 6px; box-shadow: 0 0 0 9999px rgba(20, 20, 20, 0.62); outline: 3px solid var(--c-gold); pointer-events: none; transition: top .25s, left .25s, width .25s, height .25s; }
+/* 吹き出しは深緑の地に白い文字（説明される枠＝白地に金の線と見分けるため）。しっぽで場所を指す */
+.tour-card { position: fixed; left: var(--sp-3); right: var(--sp-3); max-width: 480px; margin: 0 auto; display: grid; gap: var(--sp-1); padding: var(--sp-3); background: var(--c-green); color: #fff; border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); }
+.tour-tail { position: absolute; top: -10px; width: 0; height: 0; border: 10px solid transparent; border-top: 0; border-bottom-color: var(--c-green); }
+.tour-card.is-above .tour-tail { top: auto; bottom: -10px; border: 10px solid transparent; border-bottom: 0; border-top-color: var(--c-green); }
+.tour-step { margin: 0; font-size: var(--fs-sub); color: rgba(255, 255, 255, 0.8); font-weight: 700; }
+.tour-title { margin: 0; font-size: var(--fs-num); color: #fff; }
+.tour-text { margin: 0; font-size: var(--fs-title); color: #fff; }
+.tour-nav { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.tour-card .btn-primary { background: #fff; color: var(--c-green); border-color: #fff; }
+.tour-card .btn-text { color: #fff; }
+.tour.is-intro .tour-card { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--c-gold); }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
+
+/* 入口：状況に近いもの */
+.persona-list { display: grid; gap: var(--sp-2); }
+.persona-choice { display: flex; align-items: center; gap: var(--sp-2); text-align: left; padding: var(--sp-2) var(--sp-3); min-height: 72px; }
+.persona-emoji { font-size: 28px; line-height: 1; }
+.persona-main { display: grid; gap: 2px; }
+.persona-label { font-size: var(--fs-num); font-weight: 700; }
+.persona-sub { font-size: var(--fs-sub); color: var(--c-muted); font-weight: 400; }
