@@ -137,8 +137,9 @@ export const WORK_KINDS = ['salaryMain', 'salarySide', 'business', 'sideMisc'];
  * @param {number} [a.dependents]        扶養控除の対象人数（16歳以上）
  * @param {string|null} [a.prefecture]   協会けんぽの都道府県（主業給与の健康保険料率）
  * @param {boolean} [a.spouseIsEmployee] 配偶者が会社の社会保険に入っている（扶養に入れるかの判定）
+ * @param {boolean} [a.employee]         incomes に主業給与が無くても会社の社会保険に入っている（給与を手取りで入力した人。国保・国民年金をかけない）
  */
-export function estimateDeductions({ year, age, incomes, spouse = false, dependents = 0, prefecture = null, spouseIsEmployee = false }) {
+export function estimateDeductions({ year, age, incomes, spouse = false, dependents = 0, prefecture = null, spouseIsEmployee = false, employee = false }) {
   const it = itemsOf(year);
   const inc = Object.fromEntries([...WORK_KINDS, 'pension'].map(k => [k, pos(Math.round(incomes[k] || 0))]));
   const salaryGross = inc.salaryMain + inc.salarySide;
@@ -148,7 +149,7 @@ export function estimateDeductions({ year, age, incomes, spouse = false, depende
 
   // 社会保険の入り方
   const otherGross = inc.salarySide + inc.business + inc.sideMisc + inc.pension;
-  const coverage = inc.salaryMain > 0 ? 'employee'
+  const coverage = inc.salaryMain > 0 || employee ? 'employee'
     : spouseIsEmployee && it.dependentIncomeLimit && otherGross < it.dependentIncomeLimit.amount ? 'dependent'
     : 'nhi';
   const social = employeeSocialInsurance({ gross: inc.salaryMain, age, prefecture, year });
