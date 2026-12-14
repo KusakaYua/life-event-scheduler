@@ -45,13 +45,13 @@ test('篩の内訳：社会保険料の5つを足すと社会保険料、住民�
 test('篩の内訳：介護保険は40歳未満でも0円の行を残し、対象の年齢を添える', () => {
   const young = takeHomeSteps({ gross: 4_500_000, year: 2026, age: 35 }).detail.social.find(x => x.name === '介護保険');
   assert.equal(young.amount, 0);
-  assert.equal(young.note, '40〜64歳の人だけ');
+  assert.equal(young.note, '40〜64歳が対象');
   const mid = takeHomeSteps({ gross: 4_500_000, year: 2026, age: 45 }).detail.social.find(x => x.name === '介護保険');
   assert.ok(mid.amount > 0);
   assert.equal(mid.note, null);
 });
 
-test('篩の内訳：料率は年版データのまま（雇用保険のほかは会社と半分ずつ、雇用保険は本人の率）', () => {
+test('篩の内訳：料率は年版データのまま（雇用保険のほかは会社と折半、雇用保険は本人の率）', () => {
   const D = takeHomeSteps({ gross: 4_500_000, year: 2026, age: 35 }).detail;
   const by = n => D.social.find(x => x.name === n);
   assert.equal(by('厚生年金').rate, 0.183);

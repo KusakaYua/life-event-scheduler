@@ -39,7 +39,7 @@ export function takeHomeSteps({ gross, year, age = 35, prefecture = null }) {
       { name: '健康保険', amount: g > 0 ? d.social.health : 0, rate: kenpoRate(prefecture, year), half },
       // 対象外の年齢でも0円の行を残す（40歳から増えることが分かるように）
       { name: '介護保険', amount: g > 0 ? d.social.care : 0, rate: it.care?.rate ?? 0, half,
-        note: care && !inAgeRange(age, care) ? `${care.from}〜${care.to}歳の人だけ` : null },
+        note: care && !inAgeRange(age, care) ? `${care.from}〜${care.to}歳が対象` : null },
       { name: '子ども・子育て支援金', amount: g > 0 ? d.social.childSupport : 0, rate: it.childSupport?.rate ?? 0, half },
       { name: '厚生年金', amount: g > 0 ? d.social.pension : 0, rate: it.pension?.rate ?? 0, half,
         note: it.pension?.monthlyCap && g > (it.pension.annualCap ?? Infinity) ? `上限の月${it.pension.monthlyCap / 10000}万円までにかかる` : null },
@@ -79,15 +79,15 @@ function s(tag, attrs = {}, ...kids) {
 const SAND = '#E0B048';      // 砂の色（全部この色）
 const SAND_LIGHT = '#F7EBC8'; // 消費税の分（斜線の地）
 const DASH_COLOR = '#7A5A12'; // 消費税の分を区切る点線
-const W = 380, H = 510;
+const W = 380, H = 558;
 const BEAKER_AT = { x: 82, y: 104 }; // ビーカーの回転の中心（画面上の位置）
 const BEAKER_C = { x: 45, y: 60 };    // ビーカーの回転の中心（ビーカー自身の座標）
 const TILT = 108;                     // 注ぐときの傾き（度）
 const FULL = 0.83;                    // 最初の砂の量（一番上の目盛り＝内側の高さの83%）
 const TOP_TICK_Y = 20;                // 一番上の目盛り（ビーカー自身の座標）
 const TIERS_Y = [282, 378];           // 篩の段
-const TRAY_Y = 474;                   // 受け皿（手残り）
-const TRAY_LABEL_Y = 378;             // 手残りの札（2段・「うち消費税」入り）の上端
+const TRAY_Y = 522;                   // 受け皿（手残り）。段2との間は段の間隔（96）の1.5倍
+const TRAY_LABEL_Y = 426;             // 手残りの札（2段・「うち消費税」入り）の上端
 const LABEL_X = 266, LABEL_W = 110;
 const G = 900;                        // 落ちる砂の重力（px/s²）
 const GRAINS = 200;                   // 額面ぜんぶを何粒で流すか
@@ -399,7 +399,7 @@ export function sieveCard({ defaultGross, year, age, prefecture, prefectureLabel
   const D = r.detail;
   const socialMore = more('社会保険料', `−${yenRough(r.social)}`, [
     ...D.social.map(x => sub(x.name, yenDetail(x.amount),
-      x.note || (x.half ? `料率 ${pct(x.rate)}を会社と半分ずつ` : `本人の料率 ${pct(x.rate)}`))),
+      x.note || (x.half ? `料率 ${pct(x.rate)}を会社と折半` : `本人の料率 ${pct(x.rate)}`))),
     h('p', { class: 'sieve-sub-foot' }, '会社員の給与から天引きされる分（本人負担）'),
   ]);
   const residentMore = more('住民税', `−${yenRough(r.residentTax)}`, [
