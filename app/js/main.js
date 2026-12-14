@@ -230,14 +230,18 @@ function viewHome() {
     h('span', { class: 'hero-lbl' }, `${ymLabel(ui.year, ui.month)}の支払い・手続き`),
     // 項目はあるのに金額が1つも入っていない月は ¥0 と出さない（払うものが無いと読めてしまうため）
     h('span', { class: 'hero-num' }, inMonth.length && !(inMonth.length - unpriced) ? '—' : formatYen(total)),
+    // 「次の支払い」の段はいつも出す（支払いの無い月・すべて済みの月も、箱の高さを変えない）
     mNext ? h('span', { class: 'hero-next' },
       h('span', { class: 'hero-next-lbl' }, '次の支払い'),
-      h('span', { class: 'hero-next-title' }, mNext.title),
+      h('span', { class: 'hero-next-title', title: mNext.title }, mNext.title),
       h('span', { class: 'hero-next-sub' }, [dateText(mNext, true).replace(`${THIS_YEAR}/`, ''),
-        left == null ? null : left === 0 ? '今日まで' : `あと${left}日`, formatYen(mNext.amount) || null].filter(Boolean).join(' ・ '))) : null,
-    h('span', { class: 'hero-sub' }, !inMonth.length ? 'この月はありません'
-      : [inMonth.length > 1 ? `他${inMonth.length - 1}件` : null, !open.length ? 'すべて済み' : null,
-        unpriced ? `金額未入力${unpriced}件` : null, 'タップで内訳 ›'].filter(Boolean).join(' ・ '))));
+        left == null ? null : left === 0 ? '今日まで' : `あと${left}日`, formatYen(mNext.amount) || null].filter(Boolean).join(' ・ ')))
+      : h('span', { class: 'hero-next is-none' },
+        h('span', { class: 'hero-next-lbl' }, '次の支払い'),
+        h('span', { class: 'hero-next-title' }, inMonth.length ? 'すべて済み' : 'この月はありません'),
+        h('span', { class: 'hero-next-sub', 'aria-hidden': 'true' }, '\u00a0')),
+    h('span', { class: 'hero-sub' }, [inMonth.length > 1 ? `他${inMonth.length - 1}件` : null,
+      unpriced ? `金額未入力${unpriced}件` : null, 'タップで内訳 ›'].filter(Boolean).join(' ・ '))));
 
   // 年間の棒グラフ＋月選択（棒そのものが月の選択を兼ねる）
   const sum = monthSummary(occs, state.checks);

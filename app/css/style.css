@@ -121,7 +121,7 @@ a { color: var(--c-green); }
 /* ── ホーム（試作：〇月の支払い・手続き → 年間の棒グラフ → タイムライン） ── */
 .sec-h { font-size: var(--fs-h); font-weight: 700; padding-left: var(--sp-2); border-left: 4px solid var(--c-green); line-height: 1.4; margin-bottom: var(--sp-2); }
 .page-h { font-size: 18px; font-weight: 700; }
-.hero { display: grid; gap: 2px; width: 100%; padding: var(--sp-3); border: 2px solid var(--c-gold); background: var(--c-bg); text-align: left; cursor: pointer; color: var(--c-text); }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: var(--sp-3); border: 2px solid var(--c-gold); background: var(--c-bg); text-align: left; cursor: pointer; color: var(--c-text); }
 .hero:hover { background: var(--c-hover); }
 .hero-lbl { font-size: var(--fs-title); color: var(--c-muted); }
 .hero-num { font-size: 32px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; min-height: 1.2em; }
@@ -129,8 +129,9 @@ a { color: var(--c-green); }
 /* 次の支払い：合計より1段小さく。区切り線で合計と分ける */
 .hero-next { display: grid; gap: 0; margin: var(--sp-2) 0 var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--c-line); }
 .hero-next-lbl { font-size: var(--fs-sub); color: var(--c-muted); font-weight: 700; }
-.hero-next-title { font-size: var(--fs-num); font-weight: 700; line-height: 1.4; }
+.hero-next-title { font-size: var(--fs-num); font-weight: 700; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 1行に収めて箱の高さをそろえる */
 .hero-next-sub { font-size: var(--fs-title); color: var(--c-green); font-weight: 700; }
+.hero-next.is-none .hero-next-title { color: var(--c-muted); }
 .tl-card { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-line); }
 .tl { list-style: none; margin: 0 0 0 var(--sp-2); padding: 0 0 0 var(--sp-3); border-left: 2px solid var(--c-line); }
 .tl li { position: relative; }
