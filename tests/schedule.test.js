@@ -240,7 +240,7 @@ test('テンプレートの整合性：ID重複なし・型と条件キーが正
     for (const k of Object.keys(t.when || {})) assert.ok(keys.has(k), `${t.id}: when.${k}`);
     assert.ok(['ok', 'fixed', 'unverified'].includes(t.review), `${t.id}: review`);
     assert.ok(Array.isArray(t.sources), `${t.id}: sources`);
-    if (t.sources.length === 0) assert.ok(t.contractBased, `${t.id}: 出典なしは契約依存の項目だけ`);
+    if (t.sources.length === 0) assert.ok(t.contractBased || t.selfPlanned, `${t.id}: 出典なしは契約依存か、自分で決める目安の項目だけ`);
     if (t.schedule.type === 'fixed') {
       for (const dt of t.schedule.dates) {
         assert.ok(dt.m >= 1 && dt.m <= 12, `${t.id}: m`);

@@ -241,8 +241,11 @@ textarea { resize: vertical; }
 .answers dd { margin: 0; }
 
 /* ── シート（詳細・入力） ── */
+/* 中身の量にかかわらず、画面の上近くまで被せる（中身が少ないと下に小さく出て見づらかったため）。
+   上にだけ少し隙間を残して、下の画面に重なっていることがわかるようにする。dvh 非対応のブラウザは vh で */
 .sheet {
-  width: 100%; max-width: 560px; max-height: 90vh; margin: auto auto 0; padding: 0;
+  width: 100%; max-width: 560px; height: calc(100vh - 24px); height: calc(100dvh - max(24px, env(safe-area-inset-top))); max-height: none;
+  margin: auto auto 0; padding: 0; overflow-y: auto; overscroll-behavior: contain;
   border: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--c-bg); color: var(--c-text);
 }
 .sheet::backdrop { background: rgba(0, 0, 0, .4); }
@@ -349,8 +352,39 @@ textarea { resize: vertical; }
 .pick-card .list-head { align-items: center; }
 .pick-row { grid-template-columns: minmax(0, 1fr) auto; }
 .pick-row.is-off .row-title { color: var(--c-muted); }
-.pick-start { position: sticky; bottom: var(--sp-3); }
+/* 下に残るボタンは白い帯に載せる（ボタンが一覧の行に浮いて重なって見えないように）。帯は画面の端まで */
+.pick-bar { position: sticky; bottom: 0; z-index: 2; margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom));
+  background: var(--c-bg); border-top: 1px solid var(--c-line); }
+.row-who { font-size: var(--fs-sub); color: var(--c-text); line-height: 1.5; white-space: normal; margin-top: 2px; }
+.pick-card[id] { scroll-margin-top: calc(52px + var(--sp-2)); }
 .btn-opt { justify-content: flex-start; text-align: left; width: 100%; }
+
+/* ── 最初の質問（1画面に1問ずつ） ── */
+.q-progress { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sub); color: var(--c-muted); }
+.q-progress-num { flex: none; min-width: 3em; }
+.q-progress-bar { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+.q-progress-bar > span { height: 4px; background: var(--c-line); }
+.q-progress-bar > span.is-on { background: var(--c-green); }
+.q-card { display: grid; gap: var(--sp-2); padding: var(--sp-3) 0; }
+.q-label { font-size: 20px; font-weight: 700; line-height: 1.4; }
+.q-choices { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
+.q-choice { width: 100%; min-height: 56px; text-align: left; font-size: var(--fs-body); }
+/* 選択肢に指・カーソルが乗ったら、押せることがわかるように地を薄くし、枠を深緑にする（選んだ選択肢は深緑のまま） */
+.q-choice:hover { background: var(--c-hover); border-color: var(--c-green); }
+.q-choice[aria-pressed="true"]:hover { background: var(--c-green); }
+.q-choice:active { background: var(--c-green-weak); }
+.q-nav { display: flex; justify-content: space-between; align-items: center; }
+.cat-emoji { margin-right: var(--sp-1); }
+
+/* ── 足すシート（よくある支払い・手続き／分類／出来事／自分で書く） ── */
+.add-sec { display: grid; gap: var(--sp-2); }
+.add-sec-h { margin: 0; font-size: var(--fs-title); font-weight: 700; color: var(--c-muted); }
+.add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.add-entry { display: grid; gap: 2px; align-content: start; min-height: 72px; padding: var(--sp-2) var(--sp-3); text-align: left; cursor: pointer;
+  border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-bg); color: var(--c-text); }
+.add-entry:hover { background: var(--c-hover); border-color: var(--c-green); }
+.add-entry-title { font-size: var(--fs-body); font-weight: 700; }
+.add-entry-sub { font-size: var(--fs-sub); color: var(--c-muted); line-height: 1.4; }
 .items-head { display: flex; justify-content: space-between; align-items: baseline; }
 /* スイッチ：つまみが左右に動く。On は深緑の地に白いつまみ（右）、Off は灰色の地（左）。押せる範囲は48px */
 .switch { position: relative; flex: none; width: 56px; height: var(--row-h); padding: 0; border: 0; background: none; cursor: pointer; }
