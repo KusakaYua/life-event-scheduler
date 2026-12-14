@@ -13,6 +13,7 @@ export function defaultProfile() {
   return {
     done: false,     // 最初の「項目を選ぶ」を済ませたか（v1 は初回診断を済ませたか）
     startedAt: null, // 使い始めた日。これより前の期限は「期限超過」に数えない
+    intake: null,    // 最初の質問の答え { answers: { work, housing:[], car, spouse, child, insurance, furusato }, at:'YYYY-MM-DD' }（data/intake.js）。答えていなければ null
     // 以下は v1 の診断・定期払いの確認の答え。v2 では一覧の中身には使わない（移行と、年収帯・仕事の参考値だけ）
     housing: null, work: null,
     car: null, carCount: null, license: null, furusato: null, insurance: null,
@@ -51,6 +52,7 @@ const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 function normalizeProfile(raw, d) {
   const p = isObj(raw) ? raw : {};
   const out = { ...d, ...p, eventDates: { ...d.eventDates, ...(isObj(p.eventDates) ? p.eventDates : {}) } };
+  if (!isObj(out.intake) || !isObj(out.intake.answers)) out.intake = null;
   if (!isObj(p.paymentChecks)) {
     out.paymentChecks = p.done ? Object.fromEntries(PAYMENT_CHECKS.map(q => [q.key, p.startedAt || true])) : {};
   }

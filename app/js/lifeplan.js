@@ -6,11 +6,15 @@
 //   年齢       ：その年の12月31日時点の満年齢（＝年 − 生まれ年）
 //   経過年数 t ：今年を0とした年数。今の値段・今の額で入れた額は ×(1+率)^t で増やす
 //   働く収入   ：給与の額面・個人事業と副業の利益 × (1+賃金上昇率)^t。退職年齢になる年からは0
+//               額は帯の代表値か、円の実額（incomesYen。共通形式 spec/common-format.md から js/household.js が渡す）
+//   給与の手取りモード：salaryNet の人は、主業給与を手取りとしてそのまま使う（天引きを通さない。会社員として国保・国民年金はかけない）。
+//               副業・個人事業の税は、主業給与を除いた所得で概算する（手取りから額面は一意に戻せないため）
 //   年金       ：受給開始年齢になる年から、65歳時点の見込額（額面）×(1+繰上げ・繰下げの増減率)×(1+年金額の伸び)^t
 //               増減率は js/pension.js（受給開始年齢から自動計算。範囲の外の年齢は端の年齢にそろえる）
 //   天引き     ：人・年ごとに js/deduction.js で計算（税・社会保険料の制度は今のまま。物価で控除額は増やさない）
 //   手取り     ：額面 − 天引き
-//   支出       ：生活費（月額の代表値×12）×(1+物価上昇率)^t ＋ 国保・国民年金（概算）＋ 年1回の支払い・イベント費用 ×(1+物価上昇率)^t
+//   支出       ：生活費（月額の代表値か実額×12）×(1+物価上昇率)^t ＋ 国保・国民年金（概算）＋ 年1回の支払い・イベント費用 ×(1+物価上昇率)^t
+//               共通形式から来たときは、住居費（月額×12）と定期払い（年額）も ×(1+物価上昇率)^t で足す
 //               住民税・予定納税・国保・国民年金前納の登録金額は概算と重なるので使わない（data/lifeplan.js の REPLACED_BY_ESTIMATE）
 //   教育費     ：入学の出来事は自動で置くが費用は0円。費用は利用者が出来事に足す（足していない子には注意を出す）
 //   今年       ：残りの月数ぶんだけ数える（今月を含む）。今年の支払いはチェックしていないものだけ数える。
@@ -58,15 +62,23 @@ export function categoryOf(itemId, origin = 'template') {
   return c ? c.key : 'other';
 }
 
-// 働く収入（帯の代表値・今の額）。帯が選ばれていない収入源は入れない
+// 円の実額（0以上の整数）。それ以外（null・未入力）は null
+const yenOrNull = v => (Number.isInteger(v) && v >= 0 ? v : null);
+// 実額が渡されていればそれを、なければ帯の代表値を使う（undefined＝実額の欄が無い＝帯の入力）
+const exactOr = (exact, fallback) => (exact !== undefined ? yenOrNull(exact) : fallback);
+
+// 働く収入（今の額・年額）。帯の代表値か、incomesYen の実額。入っていない収入源と0円の収入源は入れない
 export function workIncomes(person) {
   const out = {};
   for (const k of INCOME_KINDS) {
-    const v = rep(k.bands, person.incomes?.[k.key]);
-    if (v != null) out[k.key] = v;
+    const v = exactOr(person.incomesYen?.[k.key], rep(k.bands, person.incomes?.[k.key]));
+    if (v) out[k.key] = v;
   }
   return out;
 }
+// 収入源が1つでも入力されているか（0円も「入力済み」。未入力を0円と推測した注意を出すかどうかに使う）
+const incomeEntered = p => INCOME_KINDS.some(k => exactOr(p.incomesYen?.[k.key], rep(k.bands, p.incomes?.[k.key])) != null)
+  || pensionOf(p) != null;
 
 const pensionOf = p => (Number.isInteger(p.pension?.perYear) && p.pension.perYear > 0 ? p.pension.perYear : null);
 const hasWork = p => Object.keys(workIncomes(p)).length > 0;
@@ -158,7 +170,7 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
       warnings.push(`${nameOf(p)}の年金の見込額が入っていないので、退職後の収入を0円で計算しています`);
     }
   }
-  if (![...grossOf.values()].some(py => Object.values(py).some(g => Object.keys(g).length))) warnings.push('収入が入っていないので、収入を0円で計算しています');
+  if (![...grossOf.values()].some(py => Object.values(py).some(g => Object.keys(g).length)) && !adults.some(incomeEntered)) warnings.push('収入が入っていないので、収入を0円で計算しています');
 
   // ── 天引き概算（人・年ごと）。配偶者が主業の給与を受けている年は「会社員の配偶者」として扶養を判定する
   const partnerOf = p => (p.relation === 'self' ? adults.find(x => x.relation === 'spouse')
@@ -175,16 +187,18 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
     for (const y of future) for (const k of Object.keys(perYear[y])) kinds.add(k);
     const rows = Object.fromEntries([...kinds].map(k => [k, { gross: {}, social: {}, tax: {}, lump: {}, net: {} }]));
     const nhi = {}, np = {};
+    const netSalary = p.salaryNet === true; // 主業給与は手取りで入っている（天引きを通さない）
     for (const y of future) {
       const partnerGross = partner && grossOf.get(partner.id)?.[y];
+      const { salaryMain: netMain = 0, ...others } = netSalary ? perYear[y] : {};
       const est = estimateDeductions({
-        year: y, age: y - by, incomes: perYear[y],
+        year: y, age: y - by, incomes: netSalary ? others : perYear[y],
         spouse: !!p.spouseDeduction, dependents: p.dependents || 0, prefecture: p.prefecture || null,
-        spouseIsEmployee: !!partnerGross?.salaryMain,
+        spouseIsEmployee: !!partnerGross?.salaryMain, employee: netSalary && netMain > 0,
       });
       detail[p.id][y] = est;
       for (const k of kinds) {
-        const s = est.sources[k];
+        const s = netSalary && k === 'salaryMain' ? { gross: netMain } : est.sources[k];
         const r = rows[k];
         r.gross[y] = part(s?.gross || 0, y);
         r.social[y] = part(s?.social || 0, y);
@@ -197,12 +211,13 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
     }
     const order = [...WORK_KINDS, 'pension'].filter(k => kinds.has(k));
     for (const k of order) {
-      const label = `${nameOf(p)}・${KIND_LABEL[k]}`;
+      const label = `${nameOf(p)}・${KIND_LABEL[k]}${netSalary && k === 'salaryMain' ? '（手取りで入力）' : ''}`;
       const r = rows[k];
       grossRows.push({ key: `gross:${p.id}:${k}`, personId: p.id, kind: k, label, values: r.gross });
       if (k === 'pension') {
         deductRows.push({ key: `lump:${p.id}`, personId: p.id, kind: k, label: `${label}：税・社会保険料（概算）`, values: r.lump });
       } else {
+        if (k === 'salaryMain' && netSalary) { netRows.push({ key: `net:${p.id}:${k}`, personId: p.id, kind: k, label, values: r.net }); continue; }
         if (k === 'salaryMain') deductRows.push({ key: `social:${p.id}`, personId: p.id, kind: k, label: `${label}：社会保険料`, values: r.social });
         deductRows.push({ key: `tax:${p.id}:${k}`, personId: p.id, kind: k, label: `${label}：所得税・住民税`, values: r.tax });
       }
@@ -212,8 +227,8 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
     if (Object.values(np).some(Boolean)) publicItems.push({ key: `np:${p.id}`, label: `${nameOf(p)}・国民年金保険料`, values: np });
   }
 
-  // ── 支出：生活費
-  const living = rep(LIVING_BANDS, input.livingBand);
+  // ── 支出：生活費（月額。帯の代表値か livingMonthly の実額）
+  const living = exactOr(input.livingMonthly, rep(LIVING_BANDS, input.livingBand));
   if (living == null) warnings.push('毎月の生活費が入っていないので、生活費を0円で計算しています');
   const livingRow = { key: 'living', label: '生活費', values: {} };
   for (const y of future) livingRow.values[y] = living == null ? 0 : part(grow(living * 12, rates.inflation, y - thisYear), y);
@@ -229,6 +244,18 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
     cat.values[y] = (cat.values[y] || 0) + amount;
   };
   for (const it of publicItems) for (const y of future) if (it.values[y]) add('public', it.key, it.label, y, it.values[y]);
+
+  // 住居費（月額）・定期払い（年額）：共通形式から来たときだけ（帯の入力では生活費に含めて聞いている）
+  if (input.housingMonthly !== undefined) {
+    const housing = yenOrNull(input.housingMonthly);
+    if (housing == null) warnings.push('住居費が入っていないので、住居費を0円で計算しています');
+    else if (housing > 0) for (const y of future) add('home', 'housing', '住居費（毎月）', y, part(grow(housing * 12, rates.inflation, y - thisYear), y));
+  }
+  for (const r of input.recurring || []) {
+    const amount = yenOrNull(r.amountAnnual);
+    if (amount == null) { warnings.push(`定期払い「${r.label || '名前未入力'}」の金額が入っていないので、表に入れていません`); continue; }
+    if (amount > 0) for (const y of future) add('other', `recurring:${r.id}`, r.label || '定期払い', y, part(grow(amount, rates.inflation, y - thisYear), y));
+  }
 
   const withoutAmount = new Set(); // 金額が入っていない項目（未入力を0円と推測しない＝表には入れず、件数で知らせる）
   const replacedUsed = new Set();  // 概算に置き換えた登録項目（金額が入っていたもの）
@@ -277,7 +304,7 @@ export function buildPlan({ input, ctx, today, checks = {}, since = null, rates 
   // ── 合計と残高
   const sumAt = (rows, y) => rows.reduce((a, r) => a + (r.values[y] || 0), 0);
   const gross = {}, deduct = {}, income = {}, expense = {}, net = {}, balance = {};
-  const savings = rep(SAVINGS_BANDS, input.savingsBand);
+  const savings = exactOr(input.savings, rep(SAVINGS_BANDS, input.savingsBand));
   if (savings == null) warnings.push('今の貯蓄が入っていないので、0円から計算しています');
   let bal = savings ?? 0;
   for (const y of future) {
