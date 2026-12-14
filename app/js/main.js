@@ -15,6 +15,7 @@ import { daysBetween, todayIso } from './dates.js';
 import { h, toast, armedButton, openSheet, download, vest, bubble, tabIcon } from './dom.js';
 import { viewPlanSummary, assumptionsCard } from './plan-summary.js';
 import { sieveCard, sieveBasis } from './sieve.js';
+import { PERSONAS, personaPicks, sampleState, TOUR, tourOverlay } from './onboarding.js';
 import { ageAt } from './lifeplan.js';
 import { SALARY_BANDS, DIAGNOSIS_INCOME_TO_BAND } from '../data/lifeplan.js';
 
@@ -29,8 +30,10 @@ const THIS_YEAR = Number(TODAY.slice(0, 4));
 const THIS_MONTH = Number(TODAY.slice(5, 7));
 
 const ui = {
-  tab: state.profile.done ? 'home' : 'intake',
-  intake: null,              // 最初の質問の途中の状態 { step, answers, picks, redo }（保存しない）
+  tab: 'home',               // 初回もまずホーム（空のホームを画面説明してから、状況に近いものを選ぶ）
+  tour: state.profile.done ? null : -1, // 画面説明の何段目か（null＝出さない、-1＝ホームをそのまま見せて「説明を始める」）。TOUR の後に初回だけ「状況に近いもの」の案内が1段ある
+  tourSample: false,         // 画面説明を見本入りのホームで出す（設定から見返すとき。見本は保存しない）
+  intake: null,              // 最初の質問・パターンから候補を出す途中の状態 { step, answers, picks, redo, persona }（保存しない）
   itemsJump: null,           // 登録タブを開いたら、この分類（TEMPLATE_GROUPS の key）までスクロールする
   year: THIS_YEAR, month: THIS_MONTH,
   listTab: 'year', furuYear: THIS_YEAR,
@@ -206,7 +209,7 @@ function viewHome() {
   if (ui.justGenerated != null) {
     out.push(bubble(`${ui.justGenerated}件の項目を用意しました。月や金額は、項目を押すと直せます。`));
     ui.justGenerated = null;
-  } else if (!state.items.some(i => !i.hidden)) {
+  } else if (state.profile.done && !state.items.some(i => !i.hidden)) { // 初回（画面説明の途中）は出さない
     out.push(bubble('まだ項目がありません。下の「＋ 支払い・手続きを足す」から選んでください。'));
   }
   const nb = notifyBanner();
@@ -699,6 +702,10 @@ function viewSettings() {
         : h('p', { class: 'list-note' }, 'まだ答えていません。答えると、関係のありそうな支払い・手続きを候補に出します。'),
       h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => startIntake() }, p.intake ? '質問に答え直す' : '質問に答える')),
     h('section', { class: 'list-card' },
+      h('div', { class: 'list-head' }, h('h2', null, '画面の説明')),
+      h('p', { class: 'list-note' }, 'ホームの見方を、見本の項目が入った画面でもう一度説明します。見本は保存しません。'),
+      h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { Object.assign(ui, { tab: 'home', tour: -1, tourSample: true }); window.scrollTo(0, 0); render(); } }, '画面の説明を見る')),
+    h('section', { class: 'list-card' },
       h('div', { class: 'list-head' }, h('h2', null, 'お知らせ（カレンダーに入れる）')),
       h('p', { class: 'list-note' }, '登録した項目を、お知らせ付きの予定としてスマホのカレンダーに入れます。'),
       h('button', { type: 'button', class: 'btn-primary btn-block', onclick: () => openCalendarSheet() }, 'カレンダーに入れる')),
@@ -769,7 +776,7 @@ function openWipeSheet() {
       h('button', { type: 'button', class: 'btn-danger-fill', onclick: () => {
         if (!wipe(storage)) { toast('削除できませんでした。ブラウザの設定を確認してください'); return; }
         state = defaultState();
-        Object.assign(ui, { tab: 'intake', intake: null, year: THIS_YEAR, month: THIS_MONTH, listTab: 'year', furuYear: THIS_YEAR, justGenerated: null });
+        Object.assign(ui, { tab: 'home', tour: -1, tourSample: false, intake: null, year: THIS_YEAR, month: THIS_MONTH, listTab: 'year', furuYear: THIS_YEAR, justGenerated: null });
         dlg.close();
         render();
         toast('データを全て削除しました');
@@ -864,7 +871,7 @@ function viewItems() {
     first
       ? bubble('登録した支払い・手続きを、期限の前にお知らせします。いつ・いくら・何日前に知らせるかは、項目ごとに決められます。まずは関係のあるものを On にしてください。あとからいつでも変えられます。')
       : notifyBanner(),
-    first ? h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { ui.tab = 'intake'; render(); } }, '‹ 質問に答えて候補を出す')
+    first ? h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { ui.tab = 'persona'; render(); } }, '‹ 状況に近いものから選ぶ')
       : h('p', { class: 'muted' }, 'スイッチで On／Off。項目を押すと、いつ払う・いくら・お知らせのタイミングを決められます。Off にしても入れた値は残ります。'),
     first ? null : h('button', { type: 'button', class: 'btn-text', onclick: () => startIntake() }, '質問に答えて候補を出す ›'),
     ...groups,
@@ -948,13 +955,17 @@ const dropOf = st => (st.redo && state.profile.intake
   ? dropped(state.profile.intake.answers, st.answers).filter(t => state.items.some(i => i.templateId === t.id && !i.hidden)) : []);
 
 function viewCandidates(st) {
-  const list = candidates(st.answers);
+  const list = st.list || candidates(st.answers);
+  const persona = st.persona ? PERSONAS.find(x => x.key === st.persona) : null;
   const gone = dropOf(st);
   const onCount = list.filter(t => st.picks[t.id]).length;
   const byCat = CATEGORIES.map(c => ({ c, ts: list.filter(t => t.category === c.key) })).filter(g => g.ts.length);
   const finish = () => {
     state.items = applyPicks(state.items, st.picks);
-    state.profile.intake = { answers: st.answers, at: TODAY };
+    if (persona) { // パターンは答えではないので「最初の質問」の答えには入れない。お仕事だけ使う（ふるさと納税の案内など）
+      state.profile.persona = persona.key;
+      state.profile.work = persona.answers.work;
+    } else state.profile.intake = { answers: st.answers, at: TODAY };
     const first = !state.profile.done;
     const count = state.items.filter(i => !i.hidden).length; // 画面を描き直すと ui.justGenerated は消えるので先に数える
     ui.intake = null;
@@ -972,7 +983,8 @@ function viewCandidates(st) {
   };
 
   return [
-    bubble(list.length
+    persona ? bubble(`「${persona.label}」によくある支払い・手続きを On にしました。要らないものは Off に、Off で並べた項目（車・ふるさと納税など）で当てはまるものは On にしてください。いつ・いくら・何日前に知らせるかは、あとから項目ごとに決められます。`)
+    : bubble(list.length
       ? `答えから、${list.length}件の候補を出しました。全部 On のまま始めて大丈夫です。要らないものがあれば、それだけ Off にしてください。いつ・いくら・何日前に知らせるかは、あとから項目ごとに決められます。`
       : '答えから出せる候補はありませんでした。下の「これで始める」のあと、「登録」タブで一覧から選べます。'),
     ...byCat.map(({ c, ts }) => h('section', { class: 'list-card pick-card', 'aria-label': c.label },
@@ -993,8 +1005,65 @@ function viewCandidates(st) {
       : '転職・引っ越し・運転免許などは、あとから「登録」タブで足せます。データはこの端末の中だけに保存されます。'),
     h('div', { class: 'pick-bar' }, h('button', { type: 'button', class: 'btn-primary btn-block', onclick: finish },
       st.redo ? `反映する（${onCount}件 On）` : onCount ? `これで始める（${onCount}件）` : 'これで始める')),
-    h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { st.step = INTAKE_QUESTIONS.length - 1; render(); } }, '‹ 答えを直す'),
+    persona
+      ? h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { ui.intake = null; ui.tab = 'persona'; render(); } }, '‹ 選び直す')
+      : h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { st.step = INTAKE_QUESTIONS.length - 1; render(); } }, '‹ 答えを直す'),
   ];
+}
+
+// ───────────────── 入口：状況に近いもの（パターン）・画面説明 ─────────────────
+
+function viewPersona() {
+  const pick = p => {
+    const { list, picks } = personaPicks(p);
+    ui.intake = { step: INTAKE_QUESTIONS.length, answers: p.answers, list, picks, redo: false, persona: p.key };
+    ui.tab = 'intake';
+    window.scrollTo(0, 0);
+    render();
+  };
+  return [
+    h('div', { class: 'diag-head' }, vest('vest vest-xl'), h('div', null, h('h1', null, 'お金の執事'), h('p', { class: 'muted' }, '支払い・手続きのお知らせ'))),
+    bubble('あなたの状況に近いものを1つ選んでください。よくある支払い・手続きを、最初から On にして並べます。あとからいつでも足したり外したりできます。'),
+    h('div', { class: 'persona-list' }, PERSONAS.map(p =>
+      h('button', { type: 'button', class: 'choice persona-choice', onclick: () => pick(p) },
+        h('span', { class: 'persona-emoji', 'aria-hidden': 'true' }, p.emoji),
+        h('span', { class: 'persona-main' }, h('span', { class: 'persona-label' }, p.label), h('span', { class: 'persona-sub' }, p.sub))))),
+    h('button', { type: 'button', class: 'btn-ghost btn-block', onclick: () => { ui.tab = 'items'; window.scrollTo(0, 0); render(); } }, 'どれでもない・一覧から自分で選ぶ'),
+    h('button', { type: 'button', class: 'btn-text', onclick: () => { Object.assign(ui, { tab: 'home', tour: -1 }); render(); } }, '‹ 画面の説明をもう一度見る'),
+  ];
+}
+
+// 画面説明（スポットライト）。TOUR の各段のあと、初回は「状況に近いものを選ぶ」の案内で終わる
+let tourEl = null;
+function showTour() {
+  tourEl?.remove(); tourEl = null;
+  if (ui.tour == null || ui.tab !== 'home') return;
+  const first = !state.profile.done;
+  const last = TOUR.length; // 初回だけ、最後に案内の段がある
+  const end = () => {
+    tourEl?.remove(); tourEl = null;
+    if (first) Object.assign(ui, { tour: null, tab: 'persona' });
+    else Object.assign(ui, { tour: null, tourSample: false });
+    window.scrollTo(0, 0);
+    render();
+  };
+  const go = i => { ui.tour = i; showTour(); };
+  if (ui.tour < 0) { // まずホームをそのまま見せる
+    tourEl = tourOverlay({ intro: true, title: first ? 'これがホームです' : 'これは見本のホームです',
+      text: first ? '支払い・手続きを入れると、ここに並びます。まず、画面の見方を順番に説明します。' : '見本の項目を入れたホームで、画面の見方を順番に説明します。見本は保存しません。',
+      primary: '説明を始める', onPrimary: () => go(0), secondary: '説明を飛ばす', onSecondary: () => (first ? go(last) : end()) });
+    return;
+  }
+  if (ui.tour >= last) {
+    tourEl = tourOverlay({ title: 'まずは項目を入れましょう', text: 'あなたの状況に近いもの（会社員・自営業など）を選ぶと、よくある支払い・手続きを最初から On にして並べます。',
+      primary: '状況に近いものを選ぶ', onPrimary: end, secondary: '‹ 戻る', onSecondary: () => go(last - 1) });
+    return;
+  }
+  const t = TOUR[ui.tour];
+  const lastStep = ui.tour === last - 1;
+  tourEl = tourOverlay({ step: ui.tour, total: last, title: t.title, text: t.text, target: document.querySelector(t.sel), below: !!t.below,
+    primary: lastStep && !first ? '説明を終える' : '次へ', onPrimary: () => (lastStep && !first ? end() : go(ui.tour + 1)),
+    secondary: '‹ 戻る', onSecondary: () => go(ui.tour - 1) });
 }
 
 // ───────────────── 骨組み ─────────────────
@@ -1005,12 +1074,29 @@ function render() {
   const app = document.getElementById('app');
   const scrollKeep = ui.tab === app.dataset.tab ? window.scrollY : 0;
   app.dataset.tab = ui.tab;
-  if (!state.profile.done || ui.tab === 'intake') { // 初回と質問の答え直し：下タブ・ヘッダーなしで1画面だけ
-    const view = !state.profile.done && ui.tab === 'items' ? viewItems : viewIntake;
+  // 初回は、画面説明（ホーム）→ 状況に近いもの → 候補 →（または一覧から自分で選ぶ）の順。ホーム以外へは行かせない
+  if (!state.profile.done && !['home', 'persona', 'intake', 'items'].includes(ui.tab)) { ui.tab = 'home'; ui.tour ??= -1; }
+  if (!state.profile.done && ui.tab === 'home') ui.tour ??= -1;
+  if (ui.tab !== 'home') { tourEl?.remove(); tourEl = null; }
+  if ((!state.profile.done && ui.tab !== 'home') || ui.tab === 'intake') { // 初回の選ぶ画面と質問の答え直し：下タブ・ヘッダーなしで1画面だけ
+    const view = ui.tab === 'persona' ? viewPersona : !state.profile.done && ui.tab === 'items' ? viewItems : viewIntake;
     app.replaceChildren(h('main', { class: 'main main-diag' }, view()));
     window.scrollTo(0, scrollKeep);
     return;
   }
+  // 画面説明を見本で見せるあいだは、見本の状態で描く（押せないので保存されない。描いたら元に戻す）
+  const real = state;
+  if (ui.tour != null && ui.tourSample) state = sampleState(TODAY);
+  try { renderShell(app); } finally { state = real; }
+  window.scrollTo(0, scrollKeep);
+  if (ui.tab === 'items' && ui.itemsJump) { // 足すシートの分類から来たとき
+    document.getElementById(`group-${ui.itemsJump}`)?.scrollIntoView({ block: 'start' });
+    ui.itemsJump = null;
+  }
+  showTour();
+}
+
+function renderShell(app) {
   const views = { home: viewHome, month: viewMonth, items: viewItems, list: viewList, plan: viewPlan, read: viewRead, settings: viewSettings };
   const view = ui.tab.startsWith('about-') ? viewAbout : views[ui.tab];
   const tabOn = ui.tab === 'month' ? 'home' : ui.tab; // 内訳はホームの続き
@@ -1022,11 +1108,6 @@ function render() {
     h('nav', { class: 'tabbar', 'aria-label': 'メイン' }, TABS.map(([k, l]) =>
       h('button', { type: 'button', class: tabOn === k ? 'is-on' : '', 'aria-current': tabOn === k ? 'page' : null,
         onclick: () => { ui.tab = k; render(); } }, tabIcon(k), h('span', { class: 'tab-label' }, l)))));
-  window.scrollTo(0, scrollKeep);
-  if (ui.tab === 'items' && ui.itemsJump) { // 足すシートの分類から来たとき
-    document.getElementById(`group-${ui.itemsJump}`)?.scrollIntoView({ block: 'start' });
-    ui.itemsJump = null;
-  }
 }
 
 render();
