@@ -1,0 +1,38 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIFP 判断シート</title><style>
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;margin:0;background:#f4f6f8;color:#17202a}main{max-width:1280px;margin:auto;padding:24px 16px 40px}h1{font-size:30px;margin:0 0 6px}h2{font-size:22px;margin:28px 0 10px}.sub{color:#52606d}.form{background:#fff;border:1px solid #d9e2ec;border-radius:16px;padding:18px;margin:18px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px}.form label{font-weight:700;display:block;margin-bottom:8px}.choices{display:flex;gap:8px;flex-wrap:wrap}.choices label{font-weight:400;border:1px solid #bcccdc;border-radius:999px;padding:8px 12px;margin:0;cursor:pointer}.choices input{margin-right:5px}.num{width:100%;font-size:18px;padding:10px;border:1px solid #bcccdc;border-radius:10px}.unit{color:#52606d;font-size:13px;margin-top:5px}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:18px 0}.card{background:#fff;border:1px solid #d9e2ec;border-radius:14px;padding:16px}.card span{display:block;color:#52606d;font-size:13px}.card b{display:block;font-size:26px;margin-top:6px}.note{background:#fff8e1;border:1px solid #ecd28a;border-radius:14px;padding:15px 17px;line-height:1.75}.wrap{overflow:auto;background:#fff;border:1px solid #d9e2ec;border-radius:14px;max-height:70vh}table{border-collapse:separate;border-spacing:0;font-size:15px}th,td{padding:11px 12px;border-bottom:1px solid #e6ebf0;border-right:1px solid #eef2f5;text-align:right;white-space:nowrap;min-width:92px}thead th{position:sticky;top:0;z-index:3;background:#243b53;color:#fff;text-align:center}thead th span{display:block;font-size:12px;font-weight:400;color:#cbd6e2;margin-top:2px}tbody th{position:sticky;left:0;z-index:2;background:#f0f4f8;text-align:left;min-width:250px;box-shadow:1px 0 0 #d9e2ec}thead th:first-child{left:0;z-index:4;text-align:left;min-width:250px}.retire{background:#eaf3ff!important;font-weight:700}.neg{color:#b42318}.small{color:#52606d;font-size:13px;line-height:1.75;margin-top:16px}</style></head><body><main>
+<h1>AIFP 判断シート</h1><div class="sub">物価上昇率と支出を変えると、その場で表が変わります。年収は上げない前提です。</div>
+<form class="form" id="controls">
+<div><label>物価上昇率</label><div class="choices">
+<label><input type="radio" name="inflation" value="0">0％</label>
+<label><input type="radio" name="inflation" value="0.02">2％</label>
+<label><input type="radio" name="inflation" value="0.028" checked>2.8％</label>
+</div><div class="unit">直近5年の物価上昇を踏まえた厳しめの前提は2.8％です。</div></div>
+<div><label for="expenseBefore">65歳までの支出</label><input class="num" id="expenseBefore" type="number" min="0" step="1" value="25"><div class="unit">万円/月（今の物価）</div></div>
+<div><label for="expenseAfter">65歳からの支出</label><input class="num" id="expenseAfter" type="number" min="0" step="1" value="15"><div class="unit">万円/月（今の物価）</div></div>
+</form>
+<section class="summary" id="summary"></section>
+<div class="note"><b>読み方：</b>手取りから支出を引いた額が手残りです。この試算では手残りをそのまま貯金に回すため、手残りと貯金は同じ額です。残高は年末時点の累計です。</div>
+<section><h2>上段：月ベース（万円/月、残高は万円）</h2><div class="wrap" id="monthly"></div></section>
+<section><h2>下段：年ベース（万円/年、残高は万円）</h2><div class="wrap" id="yearly"></div></section>
+<p class="small">前提：試算例として金融資産130万円、年収480万円と600万円は上げない、運用利回り0％、年金年150万円（増えない）、事業収入なし。税金と社会保険料はAIFPの概算です。</p>
+</main><script>
+const ages=[32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94],years=[2027,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037,2038,2039,2040,2041,2042,2043,2044,2045,2046,2047,2048,2049,2050,2051,2052,2053,2054,2055,2056,2057,2058,2059,2060,2061,2062,2063,2064,2065,2066,2067,2068,2069,2070,2071,2072,2073,2074,2075,2076,2077,2078,2079,2080,2081,2082,2083,2084,2085,2086,2087,2088,2089],take480=[378,375,375,375,375,375,375,375,372,372,372,372,373,372,372,372,372,372,372,372,372,372,372,372,372,372,372,372,372,372,372,372,372,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145],take600=[466,462,462,462,461,462,462,462,458,457,457,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,458,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145,145];
+const fmt=x=>Math.round(x).toLocaleString('ja-JP');
+function calc(){
+ const inflation=Number(document.querySelector('input[name=inflation]:checked').value);
+ const before=Number(document.getElementById('expenseBefore').value||0),after=Number(document.getElementById('expenseAfter').value||0);
+ const expenseY=ages.map((age,i)=>(age<65?before:after)*12*Math.pow(1+inflation,years[i]-2026));
+ const make=take=>{let bal=130;return take.map((t,i)=>{const net=t-expenseY[i];bal+=net;return{take:t,net,bal}})};
+ const a=make(take480),b=make(take600);
+ const at=(rows,age)=>rows[ages.indexOf(age)].bal;
+ document.getElementById('summary').innerHTML=[['65歳の残高・年収480万円',at(a,65)],['65歳の残高・年収600万円',at(b,65)],['94歳の残高・年収480万円',at(a,94)],['94歳の残高・年収600万円',at(b,94)]].map(([label,v])=>'<div class="card"><span>'+label+'</span><b>'+fmt(v)+'万円</b></div>').join('');
+ const head='<thead><tr><th>項目＼年齢</th>'+ages.map((age,i)=>'<th class="'+(age===65?'retire':'')+'">'+age+'歳<span>'+years[i]+'年</span></th>').join('')+'</tr></thead>';
+ const row=(label,vals,dec)=>'<tr><th scope="row">'+label+'</th>'+vals.map((v,i)=>'<td class="'+(ages[i]===65?'retire ':'')+(v<0?'neg':'')+'">'+(dec?v.toFixed(1):fmt(v))+'</td>').join('')+'</tr>';
+ const pct=(inflation*100).toFixed(1).replace(/\.0$/,'');
+ const monthly=[['＋ 手取り・年収480万円',a.map(x=>x.take/12),1],['＋ 手取り・年収600万円',b.map(x=>x.take/12),1],['－ 支出（物価上昇'+pct+'％）',expenseY.map(x=>-x/12),1],['＝ 手残り・年収480万円',a.map(x=>x.net/12),1],['＝ 手残り・年収600万円',b.map(x=>x.net/12),1],['貯金・年収480万円',a.map(x=>x.net/12),1],['貯金・年収600万円',b.map(x=>x.net/12),1],['残高・年収480万円',a.map(x=>x.bal),0],['残高・年収600万円',b.map(x=>x.bal),0]];
+ const yearly=[['＋ 手取り・年収480万円',a.map(x=>x.take),0],['＋ 手取り・年収600万円',b.map(x=>x.take),0],['－ 支出（物価上昇'+pct+'％）',expenseY.map(x=>-x),0],['＝ 手残り・年収480万円',a.map(x=>x.net),0],['＝ 手残り・年収600万円',b.map(x=>x.net),0],['貯金・年収480万円',a.map(x=>x.net),0],['貯金・年収600万円',b.map(x=>x.net),0],['残高・年収480万円',a.map(x=>x.bal),0],['残高・年収600万円',b.map(x=>x.bal),0]];
+ document.getElementById('monthly').innerHTML='<table>'+head+'<tbody>'+monthly.map(r=>row(...r)).join('')+'</tbody></table>';
+ document.getElementById('yearly').innerHTML='<table>'+head+'<tbody>'+yearly.map(r=>row(...r)).join('')+'</tbody></table>';
+}
+document.getElementById('controls').addEventListener('input',calc);calc();
+</script></body></html>
